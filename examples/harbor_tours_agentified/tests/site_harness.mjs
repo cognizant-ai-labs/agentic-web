@@ -127,21 +127,43 @@ export class SiteHarness {
   }
 
   /**
-   * Find the front agent's tool for a website action.
+   * Return the agent that calls a website action: the front agent if it lists
+   * website_<name> in its tools, otherwise the first agent that does.
+   *
+   * :param loaded: The result of load().
+   * :param name: The action name, without "website_".
+   * :return: The agent's name, or the front agent's when no agent lists it.
+   */
+  static agentFor(loaded, name) {
+    const entry = `website_${name}`;
+    const front = loaded.network.findFrontMan();
+    if ((loaded.network.getAgentSpec(front).tools || []).includes(entry)) {
+      return front;
+    }
+    for (const tool of loaded.config.tools) {
+      if (tool.instructions && (tool.tools || []).includes(entry)) {
+        return tool.name;
+      }
+    }
+    return front;
+  }
+
+  /**
+   * Find the tool for a website action in the table of the agent that lists it.
    *
    * :param loaded: The result of load().
    * :param ctx: The runner context from context().
    * :param name: The action name, without "website_".
-   * :return: The tool entry, or undefined when the front agent is not offered it.
+   * :return: The tool entry, or undefined when that agent is not offered it.
    */
   static async tool(loaded, ctx, name) {
-    const spec = loaded.network.getAgentSpec(loaded.network.findFrontMan());
+    const spec = loaded.network.getAgentSpec(SiteHarness.agentFor(loaded, name));
     const table = await buildToolTable(ctx, spec, [], null);
     return table.toolByName.get(`website_${name}`);
   }
 
   /**
-   * Call a website tool the way the model does, through the front agent's tool table.
+   * Call a website tool the way the model does, through the table of the agent that lists it.
    *
    * :param name: The action name, without "website_".
    * :param args: The arguments the model sends.

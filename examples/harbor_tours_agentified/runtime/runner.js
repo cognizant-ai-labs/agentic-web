@@ -160,6 +160,7 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
   const { network } = ctx;
   const toolByName = new Map();
   const toolSchemas = [];
+  const actions = siteActions(ctx, network);
   for (const ref of spec.tools || []) {
     const c = network.classifyTool(ref);
     if (c.kind === "missing") continue;
@@ -211,20 +212,27 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
       toolSchemas.push(schemaFor(name, {
         description: `Hand off to the linked agent network "${ref}". If it is not linked yet, ask the developer for its nsDeploy site URL.`,
       }));
+    } else if (c.kind === "toolbox" && siteActionName(c.spec)) {
+      // Publisher opt-in: a toolbox agent that names a site action gives it to the agents
+      // that list it, as a neuro-san toolbox does for a coded tool. An agent gets no other
+      // website actions. The model sees the toolbox agent's name with the action's own
+      // description and input schema. websiteToolRefusal says which ones this network may
+      // call.
+      const action = actions.get(siteActionName(c.spec));
+      const reason = websiteToolRefusal(ctx, action);
+      if (reason) {
+        ctx.trace?.note("toolbox_skip", { parent: parentSpan, origin: ctx.displayOrigin, tool: ref, toolbox: c.spec.toolbox, reason });
+        continue;
+      }
+      const name = safeName(c.ref);
+      if (toolByName.has(name)) throw new Error(`Duplicate website tool: ${name}`);
+      toolByName.set(name, { kind: "website", ref: action.ref, parallelSafe: false });
+      toolSchemas.push(schemaFor(name, { description: action.description, parameters: action.inputSchema }));
     } else {
       const name = safeName(c.ref);
       toolByName.set(name, c);
       toolSchemas.push(schemaFor(name, c.spec.function));
     }
-  }
-  // Publisher opt-in: expose selected website actions as model tools. websiteToolRefusal
-  // says which ones this network may call.
-  for (const action of ctx.actions?.catalog({ base: ctx.baseOrigin, network: network.name }) || []) {
-    if (websiteToolRefusal(ctx, action)) continue;
-    const name = `website_${action.name}`;
-    if (toolByName.has(name)) throw new Error(`Duplicate website tool: ${name}`);
-    toolByName.set(name, { kind: "website", ref: action.ref, parallelSafe: false });
-    toolSchemas.push(schemaFor(name, { description: action.description, parameters: action.inputSchema }));
   }
   if (network.config?.cruse) {
     toolByName.set("render_cruse", { kind: "presentation", parallelSafe: false });
@@ -245,6 +253,35 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
     }));
   }
   return { toolByName, toolSchemas };
+}
+
+// The site actions this page registered for a network, by name.
+function siteActions(ctx, network) {
+  const actions = new Map();
+  for (const action of ctx.actions?.catalog({ base: ctx.baseOrigin, network: network.name }) || []) {
+    actions.set(action.name, action);
+  }
+  return actions;
+}
+
+// The site action a toolbox agent names, or null. The site's toolbox tools are called
+// website_<action>, as an agent lists them in its tools; the build adds the toolbox agent
+// for each such name. A toolbox agent with a URL is a REST tool.
+function siteActionName(spec) {
+  if (!spec || typeof spec.toolbox !== "string" || spec.args?.url) return null;
+  return spec.toolbox.startsWith("website_") ? spec.toolbox.slice("website_".length) : null;
+}
+
+// Whether one agent gets at least one website tool from buildToolTable: an entry in its
+// tools that names an action this network may call.
+function agentHasWebsiteTools(ctx, network, spec) {
+  const actions = siteActions(ctx, network);
+  for (const ref of spec?.tools || []) {
+    const entry = typeof ref === "string" ? network.getAgentSpec(ref) : null;
+    const action = siteActionName(entry);
+    if (action && !websiteToolRefusal(ctx, actions.get(action))) return true;
+  }
+  return false;
 }
 
 // Merge a coded tool's returned sly_data back into the context with output
@@ -513,10 +550,13 @@ export async function runAgent(ctx, agentName, userText, parentSpan, chain) {
   // An action that is not a tool here is offered as a proposal instead.
   const proposalCatalog = catalog.filter(action => websiteToolRefusal(ctx, action));
   // A partner network that shares no actions gets no note: "report a missing
-  // integration" would be wrong, since another site called it on purpose.
+  // integration" would be wrong, since another site called it on purpose. The note about
+  // website tools goes only to an agent that has some. With toolbox agents, an agent may
+  // have none while others in the network do.
   const websiteContext = proposalCatalog.length || (!catalog.length && ctx.isTop)
     ? actionContext(proposalCatalog)
     : !catalog.length ? ""
+    : !agentHasWebsiteTools(ctx, ctx.network, ctx.network.getAgentSpec(agentName)) ? ""
     : "\nWebsite operations are connected as website_* tools. CRUSE forms remain available to collect missing details in one step. Return an ordinary form without submit.actions; its submitted values arrive as CRUSE interaction data on the next turn. Then call the appropriate website tool using those values. A form submission only supplies answers; checkout still requires the tool's browser confirmation. Do not report a missing integration.\n";
   const context = presentationContext + (presentationContext && ctx.actions ? websiteContext : "");
   const network = Object.create(ctx.network);

@@ -49,9 +49,34 @@
       },
       "instructions": "\nYou are the assistant on the {site_name} website. You help visitors of this pizza restaurant in Marrow Point with its pizzas, ingredients and allergens, pickup and delivery orders, its address and its opening hours.\n{grounding_rules}\nHow to work:\n- For a room or somewhere to stay, ask tidewhistle_guesthouse what it offers and how to book.\n- For boat trips, seal watching or walks, ask marrow_point_harbor_tours what it offers and how to book.\n{partner_rules}\n{cruse_rules}\n",
       "tools": [
+        "website_get_restaurant_state",
+        "website_add_to_cart",
+        "website_set_cart_quantities",
+        "website_place_demo_order",
+        "website_place_order",
         "http://127.0.0.1:8080/tidewhistle_guesthouse",
         "http://localhost:8081/marrow_point_harbor_tours"
       ]
+    },
+    {
+      "name": "website_get_restaurant_state",
+      "toolbox": "website_get_restaurant_state"
+    },
+    {
+      "name": "website_add_to_cart",
+      "toolbox": "website_add_to_cart"
+    },
+    {
+      "name": "website_set_cart_quantities",
+      "toolbox": "website_set_cart_quantities"
+    },
+    {
+      "name": "website_place_demo_order",
+      "toolbox": "website_place_demo_order"
+    },
+    {
+      "name": "website_place_order",
+      "toolbox": "website_place_order"
     }
   ]
 }

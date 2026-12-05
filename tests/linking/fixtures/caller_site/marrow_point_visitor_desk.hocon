@@ -106,8 +106,13 @@ How to work:
 {partner_rules}
 {cruse_rules}
 """,
-            # The partner's exact network URL, as in link_labels.
-            "tools": ["http://127.0.0.1:8080/tidewhistle_guesthouse"]
+            # The website actions this agent calls, each as website_ plus the action's name
+            # from agent-manifest.json actions.agentTools (an agent gets no others). Then, for
+            # partner sites only, each partner's exact network URL, as in link_labels.
+            "tools": [
+                "website_get_desk_state",
+                "http://127.0.0.1:8080/tidewhistle_guesthouse"
+            ]
         }
     ]
 }

@@ -22,20 +22,45 @@ class WebsiteToolTest {
   static PARTNER = "http://localhost:8081";
 
   /**
-   * A network with one agent and no other tools, for the page or the partner.
+   * The actions each site registers, which its one agent lists through toolbox agents.
+   */
+  static PAGE_ACTIONS = [
+    "get_state",
+    "place_booking",
+  ];
+  static PARTNER_ACTIONS = [
+    "find_departures",
+    "get_hidden",
+    "book_departure",
+    "get_in_window",
+  ];
+
+  /**
+   * A network with one agent that lists a toolbox agent for each given action, so the
+   * runtime's refusal rules alone decide which become tools.
    *
    * :param name: The network name.
+   * :param actions: The action names.
    * :return: The AgentNetwork.
    */
-  static network(name) {
+  static network(name, actions) {
+    const listed = [];
+    const entries = [];
+    for (const action of actions) {
+      listed.push(`website_${action}`);
+      entries.push({
+        name: `website_${action}`,
+        toolbox: `website_${action}`,
+      });
+    }
     return new AgentNetwork({
       tools: [
         {
           name: "front",
           instructions: "Answer the visitor.",
-          tools: [],
+          tools: listed,
         },
-      ],
+      ].concat(entries),
     }, name);
   }
 
@@ -113,7 +138,7 @@ class WebsiteToolTest {
     // out get_hidden, so its agents never get it, though its bridge shares it.
     const agentTools = isTop ? ["get_state", "place_booking"] : ["find_departures", "book_departure", "get_in_window"];
     return {
-      network: WebsiteToolTest.network(name),
+      network: WebsiteToolTest.network(name, isTop ? WebsiteToolTest.PAGE_ACTIONS : WebsiteToolTest.PARTNER_ACTIONS),
       manifest: {
         actions: {
           agentTools: agentTools,

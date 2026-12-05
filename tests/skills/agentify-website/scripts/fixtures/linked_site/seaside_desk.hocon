@@ -65,7 +65,7 @@ How to work:
 - For boat trips, call harbor_tours.
 {partner_rules}
 """,
-            "tools": ["https://tours.example/harbor_tours"]
+            "tools": ["website_get_desk_state", "https://tours.example/harbor_tours"]
         }
     ]
 }

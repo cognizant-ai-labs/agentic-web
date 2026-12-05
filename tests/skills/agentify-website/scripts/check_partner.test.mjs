@@ -459,6 +459,33 @@ class CheckPartnerTest {
   }
 
   /**
+   * A toolbox agent with no URL whose toolbox tool is website_<action> is one of the
+   * partner's website actions, not a REST tool, and its agent gets it only if the
+   * partner's bridge shares it.
+   */
+  static async testWebsiteEntryIsNamed() {
+    const server = new BareServer({});
+    const origin = await server.start();
+    try {
+      const network = CheckPartnerTest.network();
+      network.tools[0].tools = [
+        "website_get_trips",
+      ];
+      network.tools.push({
+        name: "website_get_trips",
+        toolbox: "website_get_trips",
+      });
+      server.routes = await CheckPartnerTest.partnerRoutes("skill", CheckPartnerTest.manifest("skill"), network);
+      const result = await CheckPartnerTest.check([`${origin}/harbor_tours`, "--origin", CheckPartnerTest.CALLER], fetch);
+      assert.equal(result.code, 0, result.out);
+      assert.ok(result.lines.includes("      website action get_trips, if the partner's bridge shares it with this site"), result.out);
+      assert.deepEqual(result.findings, []);
+    } finally {
+      await server.stop();
+    }
+  }
+
+  /**
    * A partner network on the caller's origin is marked as a call back the runtime skips.
    * One on another origin asks the visitor first.
    */
@@ -670,7 +697,7 @@ class CheckPartnerTest {
         "/agent-manifest.json",
         "/site-actions.js",
       ]);
-      const reach = `Its bridge loads ${served.origin}/site-actions.js. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins and are in the partner's actions.agentTools. Each runs in a hidden frame on the partner's origin.`;
+      const reach = `Its bridge loads ${served.origin}/site-actions.js. The partner's agents get the reads in it that list this site's origin or "*" in callerOrigins, are in the partner's actions.agentTools, and that each agent lists in its tools. Each runs in a hidden frame on the partner's origin.`;
       assert.ok(served.result.lines.includes(reach), served.result.out);
     } finally {
       await served.server.stop();
@@ -838,6 +865,7 @@ test("X-Frame-Options and a narrow frame-ancestors fail", CheckPartnerTest.testF
 test("frame-ancestors sources match like a browser", CheckPartnerTest.testFrameAncestorsSources);
 test("a cross-origin redirect fails and a same-origin one warns", CheckPartnerTest.testRedirects);
 test("an MCP server on the partner's own origin is marked no consent card", CheckPartnerTest.testOwnOriginMcpIsMarked);
+test("a partner's toolbox agent with no URL is named as a website action", CheckPartnerTest.testWebsiteEntryIsNamed);
 test("a call back to the caller's origin is marked as skipped", CheckPartnerTest.testCallBackToCallerIsMarked);
 test("--origin equal to the partner's own origin warns", CheckPartnerTest.testOwnOriginWarns);
 test("a partner whose bridge shares nothing is reported, and the start of its instructions is printed", CheckPartnerTest.testBridgeWithoutActionsIsPrinted);

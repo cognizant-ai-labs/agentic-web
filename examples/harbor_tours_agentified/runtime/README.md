@@ -18,7 +18,8 @@ the runtime is edited. nsdeploy has no issue or pull request for this, so the ed
 here.
 
 With the edits, each action the site's settings file (`agent-manifest.json`) lists under
-`agentTools` becomes a `website_<name>` tool. Look-ups and undoable changes, such as
+`agentTools` becomes a `website_<name>` tool for the agents whose `tools` list name it.
+Look-ups and undoable changes, such as
 filling in the booking form, run without asking. Only actions the site marks
 `irreversible`, like a booking, wait for the visitor to confirm. The AI model cannot
 change these marks.
@@ -32,14 +33,18 @@ this site's model, within this site's step limit.
 Edited files. Each one has a line near its top saying that it was changed:
 
 - `runner.js` offers each local-only action listed in the manifest's `actions.agentTools`
-  as a `website_<name>` tool and runs it through the site's action registry. Actions with
-  the `irreversible` effect ask the visitor first. A partner network never gets this
-  site's actions. It gets only the actions its own bridge shares with this site that its
-  own `actions.agentTools` lists (`websiteToolRefusal`). Reads run in a frame on the
-  partner's origin. Writes run in the partner's own window, where the visitor confirms
-  them, so this page does not ask as well. A partner that shares none gets no note
-  telling it to report a missing integration. It also adds a `render_cruse` tool for forms and tables
-  in the chat. It stops a partner agent at the step limit `engine.js` passes.
+  as a `website_<name>` tool and runs it through the site's action registry. An agent gets
+  only the actions its own `tools` list names. The network file holds a toolbox agent for
+  each, such as `{"name": "website_add_to_cart", "toolbox": "website_add_to_cart"}`, as
+  in neuro-san; the build adds it when an agent lists the name alone. Actions with the
+  `irreversible` effect ask the visitor first. A partner network never gets this site's
+  actions. It gets only the actions its own bridge shares with this site that its own
+  `actions.agentTools` lists (`websiteToolRefusal`) and its own agents list. Reads run in
+  a frame on the partner's origin. Writes run in the partner's own window, where the visitor
+  confirms them, so this page does not ask as well. A partner that shares none gets no
+  note telling it to report a missing integration. It also adds a `render_cruse` tool for
+  forms and tables in the chat. It stops a partner agent at the step limit `engine.js`
+  passes.
 - `engine.js` passes the page's confirmation dialog to `runner.js`. It also runs a partner
   network on the visitor's model or, when the visitor picked none, on this site's
   front-agent model, and passes this site's step limit, so a partner network cannot choose

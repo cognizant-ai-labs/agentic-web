@@ -44,8 +44,13 @@
       },
       "instructions": "\nYou are the assistant on the {site_name} website. You help visitors plan a stay in Marrow Point.\n{grounding_rules}\nHow to work:\n- Call website_get_desk_state for what this desk helps with and the pages of its partner sites.\n- For rooms, prices, house policies or bookings at Tidewhistle Guesthouse, call tidewhistle_guesthouse.\n{partner_rules}\n{cruse_rules}\n",
       "tools": [
+        "website_get_desk_state",
         "http://127.0.0.1:8080/tidewhistle_guesthouse"
       ]
+    },
+    {
+      "name": "website_get_desk_state",
+      "toolbox": "website_get_desk_state"
     }
   ]
 }

@@ -4,7 +4,8 @@ Site actions connect the agent to what the page can do. The site owns them: the 
 can only call an action that the site registered, with arguments that pass its schema.
 
 Each action listed in `agent-manifest.json` → `actions.agentTools` becomes a model tool
-named `website_<name>` (`runtime/runner.js`).
+named `website_<name>` for the agents that list it in their `tools` (`runtime/runner.js`;
+"Each agent's website actions" in `network_design.md`).
 
 ## Prepare the site code first
 

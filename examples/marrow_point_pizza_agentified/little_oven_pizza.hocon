@@ -117,6 +117,11 @@ How to work:
 """,
             # The partners' exact network URLs, as in link_labels.
             "tools": [
+                "website_get_restaurant_state",
+                "website_add_to_cart",
+                "website_set_cart_quantities",
+                "website_place_demo_order",
+                "website_place_order",
                 "http://127.0.0.1:8080/tidewhistle_guesthouse",
                 "http://localhost:8081/marrow_point_harbor_tours"
             ]
