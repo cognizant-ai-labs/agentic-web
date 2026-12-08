@@ -74,6 +74,8 @@ Edited files. Each one has a line near its top saying that it was changed:
   action marked `confirmsInWindow` shows its own confirmation in that window, so the
   bridge skips its generic dialog.
 - `actions.js` keeps an action's `confirmsInWindow` mark.
+- `engine.js`, `remote.js` and `index.js` let a calling site pin a partner network (see
+  "Caller pins" below).
 - `index.js` tells visitors that only actions that cannot be undone ask first, when the
   site offers `website_*` tools. Opening its "website actions connected" line lists the
   page's actions by name and marks the ones that ask first. It also finishes an
@@ -112,6 +114,23 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   the Provider URL box holds `base_url` clears the box, which means `byok_router`, and
   the model check before Save and start skips a keyed request to `base_url`.
 - `in-use-line.js` says the site pays and shows no key.
+
+Caller pins. A site reviews a partner network once, but the partner can change its
+definition at any time, and the next call runs the new one. A site can pin the SHA-256 of
+each partner's network definition, as `"sha256-<hex>"` (or SRI base64), by network URL:
+in its own `links.json` under `pins`, or with `boot(..., { pins })`. Then:
+
+- `engine.js` hashes the exact bytes of a partner's definition when it fetches it
+  (`fetchTextWithDigest` in `remote.js`), before anything of it runs. If the site pinned
+  that network and the digest differs, or the pin is malformed, the call fails: the
+  calling agent gets a tool error that says the network changed, and the trace gets a
+  `pin_mismatch` event. This holds when the visitor chose "Always allow" for the partner,
+  which skips `onConsent`.
+- `engine.onPeerDefinition = async ({ url, sha256, pin, manifest, network }) => "allow"
+  | "decline"` lets a site decide in code on the definition that will run. Anything but
+  `"allow"` stops the call the same way, with a `peer_definition_declined` event.
+- The calling site's pins apply at every hop. A partner's own `links.json` pins are not
+  read. With no pin and no hook, nothing changes.
 
 Added files:
 
