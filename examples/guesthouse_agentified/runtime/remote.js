@@ -1,7 +1,10 @@
+// Changed by agentic-web. See README.md in this folder for what changed.
 // remote.js — the RemoteNetworkLoader intrinsic: fetch a peer origin's published
 // agent network (manifest + HOCON + coded-tool bundle) and make it runnable
 // locally. This is the "fetch-and-run-locally" cross-origin composition model:
 // there is no agent server — the caller's browser runs the peer's published files.
+
+import { sha256Hex } from "./web-crypto.js";
 
 export async function fetchManifest(originUrl) {
   const base = originUrl.replace(/\/$/, "");
@@ -16,6 +19,15 @@ export async function fetchText(url) {
   const resp = await fetch(url);
   if (!resp.ok) throw new Error(`fetch ${resp.status} for ${url}`);
   return resp.text();
+}
+
+// Fetch a file and the SHA-256 (lowercase hex) of the exact bytes served, so a caller
+// can compare a peer's network definition with its pin before running it.
+export async function fetchTextWithDigest(url) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`fetch ${resp.status} for ${url}`);
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  return { text: new TextDecoder().decode(bytes), sha256: await sha256Hex(bytes) };
 }
 
 // Resolve a relative path against an origin base.
