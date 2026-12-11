@@ -730,6 +730,29 @@ class BuildNetworkTest {
   }
 
   /**
+   * --check registers the bridge's actions as the bridge page does: an action the runtime
+   * refuses, here for a schema keyword it does not support, is an error.
+   */
+  static async testRefusedBridgeActionIsAnError() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await mkdir(path.join(folder, "bridge"), {recursive: true});
+      const file = path.join(folder, "bridge", "bridge-actions.js");
+      const read = (name, code) => `actions.register({name: "${name}", description: "Read a booking.", effect: "read", availability: "bridge", callerOrigins: ["https://tours.example"], inputSchema: {type: "object", properties: {code: ${code}}, additionalProperties: false}, execute: () => ({})});`;
+      await writeFile(file, `export function registerActions(actions) {\n  ${read("look_up", "{type: \"string\", maxLength: 8}")}\n}\n`);
+      BuildNetworkTest.buildOnce(folder);
+      await writeFile(file, `export function registerActions(actions) {\n  ${read("look_up", "{type: \"string\", pattern: \"^[A-Z]{2}[0-9]{6}$\"}")}\n}\n`);
+      const checked = BuildNetworkTest.build(folder, ["--check"]);
+      assert.equal(checked.code, 1, checked.out);
+      assert.deepEqual(BuildNetworkTest.findings(checked.out), [
+        `ERROR: ${file}: the runtime refuses the action "look_up": Unsupported action schema keyword: pattern`,
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
    * A partner listed twice in one agent's tools is an error: keep one.
    */
   static async testDoubledPartnerIsAnError() {
@@ -987,6 +1010,7 @@ test("an allowed_peers entry that is not an origin warns", BuildNetworkTest.test
 test("an unused allowed_peers origin warns", BuildNetworkTest.testUnusedAllowedPeer);
 test("old peer rules warn", BuildNetworkTest.testOldPeerRulesWarn);
 test("a bridge-actions.js in bridge/ is named in the bridge's manifest", BuildNetworkTest.testBridgeModuleNamed);
+test("--check finds a bridge action the runtime refuses", BuildNetworkTest.testRefusedBridgeActionIsAnError);
 test("partner rules that differ from the template warn", BuildNetworkTest.testChangedRulesWarn);
 test("two partners that become one tool name are an error", BuildNetworkTest.testSameToolNameIsAnError);
 test("a partner listed twice is an error", BuildNetworkTest.testDoubledPartnerIsAnError);

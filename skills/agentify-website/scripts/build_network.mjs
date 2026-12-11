@@ -770,6 +770,7 @@ class NetworkBuilder {
     this.bridgeModule = await NetworkBuilder.fileExists(path.join(folder, NetworkBuilder.BRIDGE_MODULE));
     if (this.bridgeModule) {
       actions.module = `./${NetworkBuilder.BRIDGE_MODULE}`;
+      await this.checkBridgeActions(path.join(folder, NetworkBuilder.BRIDGE_MODULE));
     }
     const bridgeManifest = {
       networks: [
@@ -781,6 +782,34 @@ class NetworkBuilder {
     };
     this.outputs.set(path.join(folder, "action-bridge.html"), page);
     this.outputs.set(path.join(folder, "agent-manifest.json"), `${JSON.stringify(bridgeManifest, null, 2)}\n`);
+  }
+
+  /**
+   * Register the bridge's actions with the runtime's ActionRegistry, as the bridge page
+   * does, and report each one it refuses, such as a schema keyword it does not support.
+   * In the browser one refusal stops the whole bridge, so no other site can run this
+   * network, and only the other site's visitor would see it.
+   *
+   * :param file: The site's bridge/bridge-actions.js.
+   */
+  async checkBridgeActions(file) {
+    try {
+      const runtimeActions = await import(pathToFileURL(path.join(path.resolve(this.options.runtime), "actions.js")).href);
+      const registry = new runtimeActions.ActionRegistry();
+      const scope = { base: "https://site.example", network: this.options.networkName };
+      const loaded = await import(pathToFileURL(file).href);
+      await loaded.registerActions({
+        register: (definition) => {
+          try {
+            registry.register(scope, definition);
+          } catch (error) {
+            this.errors.push(`${file}: the runtime refuses the action "${definition.name}": ${error.message}`);
+          }
+        },
+      });
+    } catch (error) {
+      this.warnings.push(`${file} does not load here, so its actions are not checked: ${error.message}`);
+    }
   }
 
   /**

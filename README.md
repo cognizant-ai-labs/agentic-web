@@ -271,7 +271,7 @@ need Node.js 22 or newer.
 
 | Script | What it checks |
 | --- | --- |
-| `build_network.mjs --check` | Your own files, before you publish: the network parses and passes the runtime's validation, every agent can be reached, no TODO or placeholder is left, the manifest matches the network, partner calls would be allowed, and the published files are up to date. Without `--check`, it builds those files. |
+| `build_network.mjs --check` | Your own files, before you publish: the network parses and passes the runtime's validation, every agent can be reached, no TODO or placeholder is left, the manifest matches the network, partner calls would be allowed, the runtime accepts each action in `bridge/bridge-actions.js`, and the published files are up to date. Without `--check`, it builds those files. |
 | `serve_site.mjs` | Nothing by itself. It serves your site locally with the headers a real host should send, such as CORS on the public agent files, so the other checks and other sites can call it. |
 | `check_partner.mjs` | A live site, the way a browser on another site sees it: each public file loads with the CORS header a browser needs, the network parses and passes validation, and the action bridge loads. It prints what that site's agents can reach, and what to add to your site to call it. Point it at your own site to see what partners see. |
 
