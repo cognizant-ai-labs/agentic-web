@@ -48,6 +48,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   what the visitor pays for. Time the visitor spends on a consent card, the confirmation
   dialog or the link prompt does not count against the message's 90 seconds, and they
   are shown one at a time.
+  A link the visitor types into a link slot, or one saved from an earlier visit, must pass
+  the published `peer_policy` of the network that asks for it before the runtime contacts
+  that site, and it no longer allows its origin for the rest of the page. A link the
+  publisher binds in `links.json` works as before.
 - `cruse.js` accepts CRUSE replies without code fences and merges forms from several
   agents into one. It also tells agents about the `render_cruse` tool.
 - `ui.js` shows a time picker for `format: "time"` fields and option labels from

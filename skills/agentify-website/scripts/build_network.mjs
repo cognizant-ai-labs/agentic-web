@@ -912,7 +912,7 @@ class NetworkBuilder {
       }
     }
     if (Object.keys(resolved.link_slots || {}).length) {
-      this.warnings.push("link_slots makes the chat ask the visitor for a URL and allows that origin for the whole page. Name the partner's full URL in tools instead.");
+      this.warnings.push("link_slots makes the chat ask the visitor for a URL. Name the partner's full URL in tools instead.");
     }
     const imports = (manifest.linking || {}).imports;
     if (Array.isArray(imports) && imports.length) {
