@@ -156,10 +156,12 @@ const BASE_CSS = PRESENTATION_CSS + `
 .ns-status .ns-spin{width:12px;height:12px;border:2px solid var(--ns-primary,#2563eb);border-top-color:transparent;border-radius:50%;animation:ns-spin .8s linear infinite;display:none}
 .ns-status.busy .ns-spin{display:inline-block}
 @keyframes ns-spin{to{transform:rotate(360deg)}}
-.ns-anode{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--ns-border,#e6e6e6);border-radius:10px;background:#fff;cursor:pointer;transition:all .15s}
-.ns-anode:hover{border-color:var(--ns-primary,#2563eb)}
+#ns-anodes{display:grid;grid-template-columns:minmax(0,1fr)}
+.ns-anode{position:relative;display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--ns-border,#e6e6e6);border-radius:10px;background:#fff;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:all .15s}
+.ns-anode:hover{border-color:var(--ns-primary,#2563eb);background:#fff}
 .ns-anode .ns-aicon{font-size:18px;line-height:1}
 .ns-anode .ns-ameta{flex:1;min-width:0}
+.ns-anode .ns-ameta>span{display:block}
 .ns-anode .ns-aname{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ns-anode .ns-arole{font-size:11px;color:var(--ns-muted,#999)}
 .ns-anode .ns-aaddr{font-size:11px;color:var(--ns-muted,#999);overflow-wrap:anywhere}
@@ -231,6 +233,7 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-llmbadge.real{background:#dcfce7;color:#166534;border:1px solid #16a34a}
 .ns-llmbadge.pending{background:#e0f2fe;color:#075985;border:1px solid #38bdf8}
 .ns-llmbadge.error{background:#fee2e2;color:#991b1b;border:1px solid #ef4444}
+.ns-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ns-chat{display:flex;flex-direction:column;border:1px solid var(--ns-border,#e2e2e2);border-radius:10px;overflow:hidden;min-height:0}
 .ns-msgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .ns-msg{max-width:85%;padding:8px 12px;border-radius:var(--ns-radius,12px);white-space:pre-wrap;line-height:1.4}
@@ -434,9 +437,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     </div>`;
   const chatHtml = `
     <div class="ns-chat">
-      <div class="ns-msgs" id="ns-msgs">
+      <div class="ns-msgs" id="ns-msgs" role="log">
         <div class="ns-msg bot">${escapeHtml(title)}\n\n${escapeHtml(needsByok ? setupMessage : "Ask me anything to see the web of agents in action.")}</div>
       </div>
+      <div class="ns-sr" id="ns-turn-live" role="status"></div>
       ${settingsSlot ? "" : settingsHtml}
       <div class="ns-inputbar" data-turn-active="false">
         <input id="ns-input" class="ns-input" placeholder="Type a request…" />
@@ -590,14 +594,15 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // --- transient turn status + generative UI (CRUSE widgets) -----------------
   let currentBot = null;
   let turnStatus = null;
+  // Screen readers miss a live region that arrives with its text, so this one stays in
+  // the page and only its text changes. The visible line in the chat is hidden from them.
+  const turnLive = root.querySelector("#ns-turn-live");
   const turnStatusController = createTurnStatusController({
     show(text, event) {
       if (!turnStatus) {
         turnStatus = document.createElement("div");
         turnStatus.className = "ns-msg bot ns-turn-status";
-        turnStatus.setAttribute("role", "status");
-        turnStatus.setAttribute("aria-live", "polite");
-        turnStatus.setAttribute("aria-atomic", "true");
+        turnStatus.setAttribute("aria-hidden", "true");
         const spinner = document.createElement("span");
         spinner.className = "ns-turn-status-spinner";
         spinner.setAttribute("aria-hidden", "true");
@@ -608,11 +613,17 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       }
       turnStatus.dataset.statusType = event.type;
       turnStatus.querySelector(".ns-turn-status-text").textContent = text;
+      // The line stays empty while a consent or window card waits. Its text can say that a
+      // partner is being contacted or a tool is running, and the template hides the
+      // visible line then.
+      const waiting = !!msgs.querySelector(".ns-consent-actions");
+      if (!waiting && turnLive.textContent !== text) turnLive.textContent = text;
       msgs.scrollTop = msgs.scrollHeight;
     },
     hide() {
       turnStatus?.remove();
       turnStatus = null;
+      turnLive.textContent = "";
     },
   });
   let validateConfiguredModel = async () => true;
@@ -647,7 +658,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         bubble.textContent = receipts.map(r => `${r.action}: ${r.result?.businessOutcome === "unverified" ? "response received; business outcome unverified" : r.status}\n${JSON.stringify(r.result ?? r.error ?? "", null, 2)}`).join("\n\n");
         // Receipts are already in history; the next chat turn can interpret them.
         return true;
-      } catch (error) { addBubble(msgs, "bot", error.message); return false; }
+      } catch (error) { addBubble(msgs, "bot", error.message, "alert"); return false; }
       finally { actionSubmissionBusy = false; newChatBtn.disabled = false; input.disabled = false; sendBtn.disabled = false; }
     }
     text = (text || "").trim();
@@ -679,7 +690,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
     } catch (err) {
       turnStatusController.clear();
-      addBubble(msgs, "bot", "⚠️ " + err.message);
+      addBubble(msgs, "bot", "⚠️ " + err.message, "alert");
     } finally {
       turnStatusController.clear();
       if (activeTurnStream === stream) activeTurnStream = null;
@@ -848,20 +859,26 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   };
 
   function renderANodes() {
-    anodesEl.replaceChildren();
+    let index = 0;
     for (const [host, meta] of nodeMeta) {
       const st = nodeStatus.get(host) || "idle";
-      const el = document.createElement("div");
+      // Cards are updated in place and never removed, so a focused card keeps focus.
+      let el = anodesEl.children[index++];
+      if (!el) {
+        el = document.createElement("button");
+        el.type = "button";
+        el.addEventListener("click", () => openInspector(host));
+        anodesEl.appendChild(el);
+      }
       el.className = "ns-anode " + st;
       // A break after each "/" and "_" lets a long address wrap between its words.
       const address = meta.address
-        ? `<div class="ns-aaddr">${escapeHtml(meta.address).replace(/[/_]/g, "$&<wbr>")}</div>`
+        ? `<span class="ns-aaddr">${escapeHtml(meta.address).replace(/[/_]/g, "$&<wbr>")}</span>`
         : "";
-      el.innerHTML = trustedHtml(`<span class="ns-aicon">${escapeHtml(meta.icon)}</span>` +
-        `<div class="ns-ameta"><div class="ns-aname">${escapeHtml(meta.label)}</div><div class="ns-arole">${escapeHtml(meta.role)}</div>${address}</div>` +
-        `<span class="ns-adot" title="${escapeHtml(st)}"></span>`);
-      el.addEventListener("click", () => openInspector(host));
-      anodesEl.appendChild(el);
+      el.innerHTML = trustedHtml(`<span class="ns-aicon" aria-hidden="true">${escapeHtml(meta.icon)}</span>` +
+        `<span class="ns-ameta"><span class="ns-aname">${escapeHtml(meta.label)}</span> <span class="ns-arole">${escapeHtml(meta.role)}</span> ${address}</span>` +
+        `<span class="ns-sr"> Status: ${escapeHtml(st)}</span>` +
+        `<span class="ns-adot" aria-hidden="true" title="${escapeHtml(st)}"></span>`);
     }
   }
   renderANodes();
@@ -982,10 +999,21 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         `<button data-d="decline" class="ghost">Decline</button>` +
       `</div>`);
     msgs.appendChild(el);
+    turnLive.textContent = "";
     msgs.scrollTop = msgs.scrollHeight;
+    const title = el.querySelector(".ns-consent-title");
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", title.textContent);
+    // Focus the title, which Enter cannot activate. A visitor typing in the page's own
+    // form keeps focus, and their keystrokes.
+    title.tabIndex = -1;
+    const active = document.activeElement;
+    if (!active || active === document.body || root.contains(active)) title.focus();
     el.querySelectorAll("button").forEach((b) =>
       b.addEventListener("click", () => {
         const d = b.dataset.d;
+        // Answering removes the buttons, so focus moves off them first.
+        if (el.contains(document.activeElement)) (input.disabled ? title : input).focus();
         el.querySelector(".ns-consent-actions").outerHTML =
           trustedHtml(`<div class="ns-consent-done">${d === "decline" ? "✕ Declined" : "✓ Allowed"}</div>`);
         statusEl.classList.add("busy");
@@ -1013,6 +1041,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         `<button data-d="cancel" class="ghost">Cancel</button>` +
       `</div>`);
     msgs.appendChild(el);
+    turnLive.textContent = "";
     msgs.scrollTop = msgs.scrollHeight;
     const finish = (text) => {
       const done = document.createElement("div");
@@ -1047,8 +1076,19 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // --- node inspector (instructions + what the agent did) ------------------
   const modal = root.querySelector("#ns-modal");
   const modalCard = root.querySelector("#ns-modal-card");
-  const closeModal = () => { modal.hidden = true; };
+  let modalOpener = null;
+  const closeModal = () => {
+    modal.hidden = true;
+    modalOpener?.focus();
+  };
   modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+  // Escape closes the details from the chat, the details, or nowhere in particular.
+  // Escape in the page's own fields and dialogs, or in an input method, belongs to them.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || modal.hidden) return;
+    if (e.target !== document.body && !root.contains(e.target)) return;
+    closeModal();
+  });
 
   function friendlyActivity(ev) {
     switch (ev.kind) {
@@ -1076,15 +1116,18 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     }
     const acts = trace.events.filter((ev) => ev.phase !== "update" && (ev.origin === host || ev.peerOrigin === host)).map(friendlyActivity).filter(Boolean);
     modalCard.innerHTML = trustedHtml(
-      `<button class="ns-modal-close" title="Close">×</button>` +
+      `<button class="ns-modal-close" title="Close" aria-label="Close">×</button>` +
       `<h4>${escapeHtml(meta.icon)} ${escapeHtml(meta.label)}</h4>` +
       `<div class="ns-mrole">${escapeHtml(meta.role)} · ${escapeHtml(meta.address || host)}</div>` +
       `<h5>Instructions</h5>` +
       (instructions ? `<pre>${escapeHtml(instructions)}</pre>` : `<div class="ns-mrole">Loaded when first contacted.</div>`) +
       `<h5>What it did this session</h5>` +
       (acts.length ? acts.map((a) => `<div class="ns-mact">${escapeHtml(a)}</div>`).join("") : `<div class="ns-mrole">Nothing yet.</div>`));
-    modalCard.querySelector(".ns-modal-close").addEventListener("click", closeModal);
+    const closeButton = modalCard.querySelector(".ns-modal-close");
+    closeButton.addEventListener("click", closeModal);
+    modalOpener = document.activeElement;
     modal.hidden = false;
+    closeButton.focus();
   }
 
   // AI model settings. Router, model and key are never read from or written
@@ -1336,7 +1379,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       setProfileHint(message, "warn");
       root.querySelector(".ns-settings").open = true;
       (key ? root.querySelector("#ns-apply") : keyEl).focus();
-      addBubble(msgs, "bot", `⚠️ ${message}`);
+      addBubble(msgs, "bot", `⚠️ ${message}`, "alert");
       return false;
     }
     if (lacksModel(requireActiveKey, router, key, model)) {
@@ -1349,7 +1392,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       root.querySelector(".ns-settings").open = true;
       if (unapplied) root.querySelector("#ns-apply").focus();
       else focusModelField();
-      addBubble(msgs, "bot", `⚠️ ${message}`);
+      addBubble(msgs, "bot", `⚠️ ${message}`, "alert");
       return false;
     }
     if (!model) return true;
@@ -1474,7 +1517,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   if (connect) {
     const connected = connect.status === "connected";
     setProfileHint(connect.message, connected ? "" : "warn");
-    addBubble(msgs, "bot", connected ? connect.message : `⚠️ ${connect.message}`);
+    addBubble(msgs, "bot", connected ? connect.message : `⚠️ ${connect.message}`, connected ? "" : "alert");
     if (!connected) root.querySelector(".ns-settings").open = true;
   }
 
@@ -1522,9 +1565,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   }
 }
 
-function addBubble(msgs, cls, text) {
+function addBubble(msgs, cls, text, role) {
   const el = document.createElement("div");
   el.className = `ns-msg ${cls}`;
+  if (role) el.setAttribute("role", role);
   el.textContent = text;
   msgs.appendChild(el);
   msgs.scrollTop = msgs.scrollHeight;
@@ -1593,6 +1637,11 @@ function tolerantParse(s) {
   return null;
 }
 function lockWidget(card, locked = true) {
+  // A disabled control drops focus to the page body, so the card takes focus first.
+  if (locked && card.contains(document.activeElement)) {
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
+  }
   card.querySelectorAll("button,input,select,textarea").forEach((el) => (el.disabled = locked));
   card.classList.toggle("done", locked);
 }
@@ -1677,6 +1726,8 @@ function renderWidget(container, spec, onSubmit, turnId) {
   const kind = spec.kind || (spec.schema ? "form" : "info");
   const card = document.createElement("div");
   card.className = "ns-widget";
+  card.setAttribute("role", "group");
+  if (spec.title) card.setAttribute("aria-label", spec.title);
   card.dataset.componentId = spec.id || "welcome";
   const submit = async (text, data) => {
     lockWidget(card);
