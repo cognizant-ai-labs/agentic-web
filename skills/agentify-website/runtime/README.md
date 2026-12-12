@@ -133,6 +133,9 @@ Edited files. Each one has a line near its top saying that it was changed:
   such as `/other_network`, is read the way a browser reads a link on the site of the
   network that lists it, so in a partner network it points to the partner's site, not the
   visitor's. The name is decoded, so `my%20net` finds the network `my net`.
+  It fetches a site's `agent-manifest.json` and network files with `credentials: "omit"`,
+  so they go without cookies, as `engine.js` does for `links.json` and for the manifest it
+  reads to check a saved router.
 - `engine.js`, `ui.js` and `in-use-line.js` also support a publisher-funded router; see
   below.
 - `ui.js`, `cruse-render.js`, `discovered-actions.js`, `form-actions.js` and `sandbox.js`
