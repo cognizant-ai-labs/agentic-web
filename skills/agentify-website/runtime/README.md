@@ -139,6 +139,8 @@ Edited files. Each one has a line near its top saying that it was changed:
   pass what they write as HTML, parse as HTML or load as a script through
   `trusted-types.js`, so the chat works under `require-trusted-types-for 'script'`. `ui.js`
   also escapes the provider links, the theme's logo address and the log's event names.
+- `mcp.js` does not follow a redirect from an MCP server. The peer policy is checked on
+  the server's listed URL only, so the call fails instead of reaching another origin.
 - `actions.js`, `action-transport.js`, `runner.js`, `engine.js` and `ui.js` carry
   private context for site actions; see "Private context" below.
   `ui.js` also no longer sends nsdeploy's demo `backend_token` with every message.
