@@ -170,8 +170,9 @@ const BASE_CSS = PRESENTATION_CSS + `
 .ns-anode.active .ns-adot{background:var(--ns-primary,#2563eb);animation:ns-pulse 1s ease-in-out infinite}
 .ns-anode.done .ns-adot{background:#16a34a}
 @keyframes ns-pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.ns-modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:50}
-.ns-modal[hidden]{display:none}
+.ns-modal{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;color:inherit;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center}
+.ns-modal:not([open]){display:none}
+.ns-modal::backdrop{background:transparent}
 .ns-modal-card{background:#fff;border-radius:12px;max-width:560px;width:92%;max-height:80vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
 .ns-modal-card h4{margin:0 0 4px;font-size:16px}
 .ns-modal-card .ns-mrole{font-size:12px;color:var(--ns-muted,#888);margin-bottom:12px}
@@ -196,7 +197,7 @@ const BASE_CSS = PRESENTATION_CSS + `
 .ns-linker-form button.ghost{background:transparent;color:var(--ns-muted,#555);border:1px solid var(--ns-border,#bbb)}
 .ns-widget{box-sizing:border-box;align-self:flex-start;max-width:95%;min-width:0;overflow-wrap:anywhere;border:1px solid var(--ns-border,#e2e2e2);border-top:3px solid var(--w,var(--ns-primary,#2563eb));border-radius:12px;padding:14px;background:#fff;display:flex;flex-direction:column;gap:8px}
 .ns-widget *{box-sizing:border-box}
-.ns-widget.done{opacity:.7}
+.ns-widget.done :is(input,select,textarea){opacity:.7}
 .ns-w-head{display:flex;align-items:center;gap:8px;font-size:15px}
 .ns-w-icon{font-size:18px}
 .ns-w-desc{font-size:13px;color:var(--ns-muted,#666)}
@@ -239,6 +240,8 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-msg{max-width:85%;padding:8px 12px;border-radius:var(--ns-radius,12px);white-space:pre-wrap;line-height:1.4}
 .ns-msg.user{align-self:flex-end;background:var(--ns-user-bg,var(--ns-primary,#2563eb));color:var(--ns-user-fg,#fff)}
 .ns-msg.bot{align-self:flex-start;background:var(--ns-msgbg,#f1f3f5)}
+.ns-msg{position:relative}
+.ns-msg>.ns-sr+*{margin-top:0}
 .ns-turn-status{display:flex;align-items:center;gap:8px;max-width:min(85%,680px);min-width:0;white-space:normal;color:var(--ns-muted,#666)}
 .ns-turn-status-spinner{width:12px;height:12px;flex:0 0 12px;border:2px solid var(--ns-primary,#2563eb);border-top-color:transparent;border-radius:50%;animation:ns-spin .8s linear infinite}
 .ns-turn-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
@@ -273,7 +276,9 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-tbox.active{border-color:var(--ns-primary,#2563eb);background:color-mix(in srgb,var(--ns-primary,#2563eb) 10%,#fff);box-shadow:0 0 0 3px color-mix(in srgb,var(--ns-primary,#2563eb) 20%,transparent)}
 .ns-tbox.active .ns-tdot{background:var(--ns-primary,#2563eb);animation:ns-pulse 1s ease-in-out infinite}
 .ns-log{flex:1;border:1px solid var(--ns-border,#e2e2e2);border-radius:10px;padding:10px;overflow:auto;min-height:0}
-.ns-row{font-family:ui-monospace,monospace;font-size:12px;border-left:3px solid #cbd5e1;padding:4px 8px;margin:3px 0;background:#fafafa;border-radius:4px;cursor:pointer}
+.ns-row{font-family:ui-monospace,monospace;font-size:12px;border-left:3px solid #cbd5e1;padding:4px 8px;margin:3px 0;background:#fafafa;border-radius:4px}
+.ns-row summary{cursor:pointer}
+.ns-err{font-weight:700}
 .ns-row .ns-tag{font-weight:700;margin-right:6px}
 .ns-row .ns-meta{color:var(--ns-muted,#888)}
 .ns-row.k-run{border-left-color:#7c3aed}
@@ -414,7 +419,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
           </div>
         </div>
       </details>
-      <div id="ns-profile-hint" class="ns-hint">
+      <div id="ns-profile-hint" class="ns-hint" role="status">
       </div>
     </div>`;
   const settingsHtml = `
@@ -438,11 +443,12 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const chatHtml = `
     <div class="ns-chat">
       <div class="ns-msgs" id="ns-msgs" role="log">
-        <div class="ns-msg bot">${escapeHtml(title)}\n\n${escapeHtml(needsByok ? setupMessage : "Ask me anything to see the web of agents in action.")}</div>
+        <div class="ns-msg bot"><span class="ns-sr">Assistant: </span>${escapeHtml(title)}\n\n${escapeHtml(needsByok ? setupMessage : "Ask me anything to see the web of agents in action.")}</div>
       </div>
       <div class="ns-sr" id="ns-turn-live" role="status"></div>
       ${settingsSlot ? "" : settingsHtml}
       <div class="ns-inputbar" data-turn-active="false">
+        <label class="ns-sr" for="ns-input">Message</label>
         <input id="ns-input" class="ns-input" placeholder="Type a request…" />
         <button id="ns-send" class="ns-send">Send</button>
         <button id="ns-newchat" title="Clear conversation history" style="background:transparent;color:var(--ns-muted,#888);border:1px solid var(--ns-border,#ccc)">New chat</button>
@@ -466,7 +472,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         <div id="ns-rows"></div>
       </div>
     </aside>`;
-  const modalHtml = `<div class="ns-modal" id="ns-modal" hidden><div class="ns-modal-card" id="ns-modal-card"></div></div>`;
+  const modalHtml = `<dialog class="ns-modal" id="ns-modal" aria-labelledby="ns-mtitle"><div class="ns-modal-card" id="ns-modal-card"></div><div class="ns-sr" id="ns-modal-live" role="status"></div></dialog>`;
 
   let app;
   if (composed) {
@@ -597,6 +603,11 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // Screen readers miss a live region that arrives with its text, so this one stays in
   // the page and only its text changes. The visible line in the chat is hidden from them.
   const turnLive = root.querySelector("#ns-turn-live");
+  // The open agent details make the chat inert, so they have a status line of their own.
+  const modalLive = root.querySelector("#ns-modal-live");
+  const tellDetails = (text) => {
+    if (modalLive.parentElement.open && modalLive.textContent !== text) modalLive.textContent = text;
+  };
   const turnStatusController = createTurnStatusController({
     show(text, event) {
       if (!turnStatus) {
@@ -618,6 +629,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       // visible line then.
       const waiting = !!msgs.querySelector(".ns-consent-actions");
       if (!waiting && turnLive.textContent !== text) turnLive.textContent = text;
+      if (!waiting) tellDetails(text);
       msgs.scrollTop = msgs.scrollHeight;
     },
     hide() {
@@ -654,11 +666,11 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       try {
         const receipts = await engine.submitActions(interaction);
         if (!receipts) return false;
-        const bubble = addBubble(msgs, "bot", "");
-        bubble.textContent = receipts.map(r => `${r.action}: ${r.result?.businessOutcome === "unverified" ? "response received; business outcome unverified" : r.status}\n${JSON.stringify(r.result ?? r.error ?? "", null, 2)}`).join("\n\n");
+        addBubble(msgs, "bot", receipts.map(r => `${r.action}: ${r.result?.businessOutcome === "unverified" ? "response received; business outcome unverified" : r.status}\n${JSON.stringify(r.result ?? r.error ?? "", null, 2)}`).join("\n\n"));
+        tellDetails("A reply arrived in the chat.");
         // Receipts are already in history; the next chat turn can interpret them.
         return true;
-      } catch (error) { addBubble(msgs, "bot", error.message, "alert"); return false; }
+      } catch (error) { tellDetails(addBubble(msgs, "bot", error.message, "alert").textContent); return false; }
       finally { actionSubmissionBusy = false; newChatBtn.disabled = false; input.disabled = false; sendBtn.disabled = false; }
     }
     text = (text || "").trim();
@@ -684,13 +696,15 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       // (which could be an AAOSA envelope / cruse-ui JSON). Empty is fine: widgets carry the turn.
       if (!currentBot) currentBot = addBubble(msgs, "bot", clean);
       renderMarkdown(currentBot, clean);
+      nameSpeaker(currentBot);
       if (!clean) currentBot.remove();
-      renderPresentation(msgs, result.presentation, runUserTurn, result.turnId);
+      const widgets = renderPresentation(msgs, result.presentation, runUserTurn, result.turnId);
       renderPrivateNote(msgs, result.privateData);
+      tellDetails(clean || widgets ? "A reply arrived in the chat." : "");
       requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
     } catch (err) {
       turnStatusController.clear();
-      addBubble(msgs, "bot", "⚠️ " + err.message, "alert");
+      tellDetails(addBubble(msgs, "bot", "⚠️ " + err.message, "alert").textContent);
     } finally {
       turnStatusController.clear();
       if (activeTurnStream === stream) activeTurnStream = null;
@@ -735,6 +749,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const applyDev = () => {
     app.dataset.dev = devOn ? "true" : "false";
     devToggle.classList.toggle("on", devOn);
+    devToggle.setAttribute("aria-pressed", String(devOn));
     if (devOn) agentsSlot?.closest("details")?.setAttribute("open", "");
   };
   applyDev();
@@ -867,7 +882,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       if (!el) {
         el = document.createElement("button");
         el.type = "button";
-        el.addEventListener("click", () => openInspector(host));
+        // Closing the details returns focus to what had it, and Safari does not
+        // focus a button on click.
+        el.addEventListener("click", (e) => { e.currentTarget.focus(); openInspector(host); });
         anodesEl.appendChild(el);
       }
       el.className = "ns-anode " + st;
@@ -978,6 +995,28 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     input.focus();
   });
 
+  // --- cards that wait for the visitor's click ------------------------------
+  // Show one as a named group, with focus on its title, which Enter cannot activate. A
+  // visitor typing in the page's own form keeps focus, and their keystrokes.
+  function showWaitingCard(el) {
+    // The agent details dialog would leave the card inert, so it closes first.
+    modal.close();
+    msgs.appendChild(el);
+    turnLive.textContent = "";
+    msgs.scrollTop = msgs.scrollHeight;
+    const title = el.querySelector(".ns-consent-title");
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", title.textContent);
+    title.tabIndex = -1;
+    const active = document.activeElement;
+    if (!active || active === document.body || root.contains(active)) title.focus();
+  }
+  // Answering a card removes its buttons, so focus moves off them first.
+  function releaseCardFocus(el) {
+    if (!el.contains(document.activeElement)) return;
+    (input.disabled ? el.querySelector(".ns-consent-title") : input).focus();
+  }
+
   // --- cross-network consent (approve calls to other hosted networks) ------
   // Each partner's name by host, from its consent card, for the window prompt below.
   const peerLabels = new Map();
@@ -998,22 +1037,11 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         `<button data-d="always">Always allow</button>` +
         `<button data-d="decline" class="ghost">Decline</button>` +
       `</div>`);
-    msgs.appendChild(el);
-    turnLive.textContent = "";
-    msgs.scrollTop = msgs.scrollHeight;
-    const title = el.querySelector(".ns-consent-title");
-    el.setAttribute("role", "group");
-    el.setAttribute("aria-label", title.textContent);
-    // Focus the title, which Enter cannot activate. A visitor typing in the page's own
-    // form keeps focus, and their keystrokes.
-    title.tabIndex = -1;
-    const active = document.activeElement;
-    if (!active || active === document.body || root.contains(active)) title.focus();
+    showWaitingCard(el);
     el.querySelectorAll("button").forEach((b) =>
       b.addEventListener("click", () => {
         const d = b.dataset.d;
-        // Answering removes the buttons, so focus moves off them first.
-        if (el.contains(document.activeElement)) (input.disabled ? title : input).focus();
+        releaseCardFocus(el);
         el.querySelector(".ns-consent-actions").outerHTML =
           trustedHtml(`<div class="ns-consent-done">${d === "decline" ? "✕ Declined" : "✓ Allowed"}</div>`);
         statusEl.classList.add("busy");
@@ -1040,10 +1068,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         `<button data-d="open">Open ${escapeHtml(label)}</button>` +
         `<button data-d="cancel" class="ghost">Cancel</button>` +
       `</div>`);
-    msgs.appendChild(el);
-    turnLive.textContent = "";
-    msgs.scrollTop = msgs.scrollHeight;
+    showWaitingCard(el);
     const finish = (text) => {
+      releaseCardFocus(el);
       const done = document.createElement("div");
       done.className = "ns-consent-done";
       done.textContent = text;
@@ -1076,19 +1103,9 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // --- node inspector (instructions + what the agent did) ------------------
   const modal = root.querySelector("#ns-modal");
   const modalCard = root.querySelector("#ns-modal-card");
-  let modalOpener = null;
-  const closeModal = () => {
-    modal.hidden = true;
-    modalOpener?.focus();
-  };
-  modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
-  // Escape closes the details from the chat, the details, or nowhere in particular.
-  // Escape in the page's own fields and dialogs, or in an input method, belongs to them.
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || modal.hidden) return;
-    if (e.target !== document.body && !root.contains(e.target)) return;
-    closeModal();
-  });
+  // A modal dialog: the page behind it is inert, Escape closes it, and closing it
+  // puts focus back where it was.
+  modal.addEventListener("click", (e) => { if (e.target === modal) modal.close(); });
 
   function friendlyActivity(ev) {
     switch (ev.kind) {
@@ -1116,18 +1133,16 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     }
     const acts = trace.events.filter((ev) => ev.phase !== "update" && (ev.origin === host || ev.peerOrigin === host)).map(friendlyActivity).filter(Boolean);
     modalCard.innerHTML = trustedHtml(
-      `<button class="ns-modal-close" title="Close" aria-label="Close">×</button>` +
-      `<h4>${escapeHtml(meta.icon)} ${escapeHtml(meta.label)}</h4>` +
+      `<button class="ns-modal-close" title="Close" aria-label="Close" autofocus>×</button>` +
+      `<h4 id="ns-mtitle"><span aria-hidden="true">${escapeHtml(meta.icon)}</span> ${escapeHtml(meta.label)}</h4>` +
       `<div class="ns-mrole">${escapeHtml(meta.role)} · ${escapeHtml(meta.address || host)}</div>` +
       `<h5>Instructions</h5>` +
       (instructions ? `<pre>${escapeHtml(instructions)}</pre>` : `<div class="ns-mrole">Loaded when first contacted.</div>`) +
       `<h5>What it did this session</h5>` +
       (acts.length ? acts.map((a) => `<div class="ns-mact">${escapeHtml(a)}</div>`).join("") : `<div class="ns-mrole">Nothing yet.</div>`));
-    const closeButton = modalCard.querySelector(".ns-modal-close");
-    closeButton.addEventListener("click", closeModal);
-    modalOpener = document.activeElement;
-    modal.hidden = false;
-    closeButton.focus();
+    modalCard.querySelector(".ns-modal-close").addEventListener("click", () => modal.close());
+    modalLive.textContent = "";
+    modal.showModal();
   }
 
   // AI model settings. Router, model and key are never read from or written
@@ -1220,10 +1235,20 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     profileEl.value = profileStore.profiles.some((p) => p.id === selectedId) ? selectedId : "";
     deleteProfileBtn.disabled = !profileEl.value;
   };
-  const setProfileHint = (text = profileStorageText, cls = "") => {
-    profileHintEl.className = cls ? `ns-hint ${cls}` : "ns-hint";
-    profileHintEl.textContent = text;
+  // A message about one field marks that field, until the next message or an edit.
+  const clearInvalid = (field) => {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
   };
+  const setProfileHint = (text = profileStorageText, cls = "", invalid = null) => {
+    profileHintEl.className = cls ? `ns-hint ${cls}` : "ns-hint";
+    // The same message again, as on each keystroke of a key, is not a new status.
+    if (profileHintEl.textContent !== text) profileHintEl.textContent = text;
+    [keyEl, modelEl].forEach(clearInvalid);
+    invalid?.setAttribute("aria-invalid", "true");
+    invalid?.setAttribute("aria-describedby", profileHintEl.id);
+  };
+  [keyEl, modelEl].forEach((field) => field.addEventListener("input", () => clearInvalid(field)));
   const applyProfileToForm = (profile) => {
     if (!profile) return;
     profileNameEl.value = profile.name || "";
@@ -1254,7 +1279,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const saveCurrentProfile = () => {
     const draft = currentProfileDraft(profileEl.value);
     if (!draft.key) {
-      setProfileHint("API key is required. Paste your key above to continue.", "warn");
+      setProfileHint("API key is required. Paste your key above to continue.", "warn", keyEl);
       keyEl.focus();
       return null;
     }
@@ -1376,7 +1401,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       const message = key
         ? "Your API key is ready. Select Save and start before sending a request."
         : setupMessage;
-      setProfileHint(message, "warn");
+      setProfileHint(message, "warn", key ? null : keyEl);
       root.querySelector(".ns-settings").open = true;
       (key ? root.querySelector("#ns-apply") : keyEl).focus();
       addBubble(msgs, "bot", `⚠️ ${message}`, "alert");
@@ -1388,7 +1413,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       const message = unapplied
         ? "Your model is ready. Select Save and start before sending a request."
         : modelSetupMessage();
-      setProfileHint(message, "warn");
+      setProfileHint(message, "warn", unapplied ? null : modelEl);
       root.querySelector(".ns-settings").open = true;
       if (unapplied) root.querySelector("#ns-apply").focus();
       else focusModelField();
@@ -1409,6 +1434,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     setProfileHint(
       `Model "${model}" is not published by this upstream. Available: ${shown.join(", ")}${remainder > 0 ? `, and ${remainder} more` : ""}.`,
       "warn",
+      modelEl,
     );
     root.querySelector(".ns-settings").open = true;
     focusModelField();
@@ -1528,7 +1554,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const model = normalizeModelName(modelEl.value);
     modelEl.value = model;
     if (!key) {
-      setProfileHint("API key is required. Paste your key above to continue.", "warn");
+      setProfileHint("API key is required. Paste your key above to continue.", "warn", keyEl);
       root.querySelector(".ns-settings").open = true;
       keyEl.focus();
       return;
@@ -1559,7 +1585,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // also just type a query instead. Authored by the site, collects customer info.
   if (manifest?.welcome?.widget) {
     const greet = msgs.querySelector(".ns-msg.bot");
-    if (manifest.welcome.message && greet) greet.textContent = manifest.welcome.message;
+    if (manifest.welcome.message && greet) {
+      greet.textContent = manifest.welcome.message;
+      nameSpeaker(greet);
+    }
     const welcome = renderWidget(msgs, { ...manifest.welcome.widget, id: "welcome" }, runUserTurn, "welcome");
     welcome.dataset.welcome = "true";
   }
@@ -1570,6 +1599,7 @@ function addBubble(msgs, cls, text, role) {
   el.className = `ns-msg ${cls}`;
   if (role) el.setAttribute("role", role);
   el.textContent = text;
+  nameSpeaker(el);
   msgs.appendChild(el);
   msgs.scrollTop = msgs.scrollHeight;
   return el;
@@ -1594,6 +1624,14 @@ function renderPrivateNote(msgs, changes) {
     line.append(`${label}: `, value);
     note.append(line);
   }
+}
+
+// Position and color show who wrote a message. This says it in text.
+function nameSpeaker(bubble) {
+  const speaker = document.createElement("span");
+  speaker.className = "ns-sr";
+  speaker.textContent = bubble.classList.contains("user") ? "You: " : "Assistant: ";
+  bubble.prepend(speaker);
 }
 
 // --- CRUSE generative-UI: parse a fenced ```cruse-ui {json}``` block ---------
@@ -1654,14 +1692,16 @@ function lockWidget(card, locked = true) {
 function renderField(fid, key, f, req) {
   const ui = f["x-ui"] || {};
   const radio = Array.isArray(f.enum) && f.enum.length && ui.widget === "radio";
-  const labelTag = radio ? "legend" : "label";
-  const label = `<${labelTag} class="ns-w-label">${escapeHtml(f.title || key)}${req ? " *" : ""}</${labelTag}>`;
   const desc = f.description ? `<div class="ns-w-fdesc">${escapeHtml(f.description)}</div>` : "";
   const enumVals = Array.isArray(f.enum) ? f.enum.map((v) => escapeHtml(v)) : [];
   const enumLabels = enumVals.map((value, i) => Array.isArray(ui.enumLabels) && typeof ui.enumLabels[i] === "string" ? escapeHtml(ui.enumLabels[i]) : value);
   const itemVals = Array.isArray(f.items?.enum) ? f.items.enum.map((v) => escapeHtml(v)) : [];
   const min = Number(f.minimum);
   const max = Number(f.maximum);
+  // Radio buttons and multi-choice checkboxes are a group, named by its legend.
+  const group = radio || (!enumVals.length && f.type === "array" && itemVals.length > 0);
+  const labelTag = group ? "legend" : "label";
+  const label = `<${labelTag} class="ns-w-label">${escapeHtml(f.title || key)}${req ? " *" : ""}</${labelTag}>`;
   let ctl;
   if (enumVals.length && ui.widget === "radio") {
     ctl = `<div class="ns-w-radio">` + enumVals.map((v, i) => `<label><input type="radio" name="${fid}" value="${v}"><span>${enumLabels[i]}</span></label>`).join("") + `</div>`;
@@ -1682,7 +1722,7 @@ function renderField(fid, key, f, req) {
   } else {
     ctl = `<input type="text" data-field="${fid}">`;
   }
-  const rowTag = radio ? "fieldset" : "div";
+  const rowTag = group ? "fieldset" : "div";
   return `<${rowTag} class="ns-w-row">${label}${desc}${ctl}</${rowTag}>`;
 }
 
@@ -1788,7 +1828,9 @@ function renderWidget(container, spec, onSubmit, turnId) {
       const description = control.closest(".ns-w-row")?.querySelector(".ns-w-fdesc");
       if (description) {
         description.id = `${control.id}-description`;
-        control.setAttribute("aria-describedby", description.id);
+        // A checkbox group's description belongs to the group, not to its wrapper.
+        const described = (field.type === "array" && control.closest("fieldset")) || control;
+        described.setAttribute("aria-describedby", description.id);
       }
       if (required.includes(key) && field.type !== "boolean" && field.type !== "array") control.required = true;
       if (field.type === "number") control.step = "any";
@@ -1901,14 +1943,26 @@ function addRow(rows, ev, marker) {
   div.className = `ns-row k-${ev.kind}` + (ev.status === "error" ? " status-error" : "");
   if (ev.id) div.dataset.id = ev.id;
   const json = detailJson(ev);
-  div.innerHTML = trustedHtml(`<div class="ns-line">${rowLabel(ev)}</div>` + (json ? `<pre style="display:none">${escapeHtml(json)}</pre>` : ""));
-  if (json) {
-    div.addEventListener("click", () => {
-      const pre = div.querySelector("pre");
-      pre.style.display = pre.style.display === "none" ? "block" : "none";
-    });
-  }
+  div.innerHTML = trustedHtml(`<div class="ns-line">${rowLabel(ev)}</div>`);
+  if (json) setRowDetail(div, json);
   rows.appendChild(div);
+}
+
+// A row with detail is a native disclosure, so the keyboard opens it too. A row can get
+// its detail after it was added.
+function setRowDetail(row, json) {
+  let pre = row.querySelector("pre");
+  if (!pre) {
+    const line = row.querySelector(".ns-line");
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.className = "ns-line";
+    summary.append(...line.childNodes);
+    pre = document.createElement("pre");
+    details.append(summary, pre);
+    line.replaceWith(details);
+  }
+  pre.textContent = json;
 }
 
 function updateRow(rows, ev) {
@@ -1919,21 +1973,11 @@ function updateRow(rows, ev) {
   }
   if (ev.status === "error") existing.classList.add("status-error");
   const ms = ev.durationMs != null ? ` <span class="ns-meta">· ${Math.round(ev.durationMs)}ms</span>` : "";
-  const err = ev.error ? ` <span class="ns-meta" style="color:#dc2626">· ${escapeHtml(ev.error)}</span>` : "";
+  // The row's own text color: a fixed red is too faint on a dark log.
+  const err = ev.error ? ` <span class="ns-err">· ${escapeHtml(ev.error)}</span>` : "";
   existing.querySelector(".ns-line").innerHTML = trustedHtml(rowLabel(ev) + ms + err);
   const json = detailJson(ev);
-  if (json) {
-    let pre = existing.querySelector("pre");
-    if (!pre) {
-      pre = document.createElement("pre");
-      pre.style.display = "none";
-      existing.appendChild(pre);
-      existing.addEventListener("click", () => {
-        pre.style.display = pre.style.display === "none" ? "block" : "none";
-      });
-    }
-    pre.textContent = json;
-  }
+  if (json) setRowDetail(existing, json);
 }
 
 function escapeHtml(s) {

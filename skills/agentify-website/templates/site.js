@@ -90,7 +90,12 @@ export class AssistantMount {
   static greet() {
     const first = document.querySelector("#ns-msgs .ns-msg.bot");
     if (first) {
+      // The runtime's hidden "Assistant: " stays in front of the new text.
+      const speaker = first.querySelector(".ns-sr");
       first.textContent = AssistantMount.GREETING;
+      if (speaker) {
+        first.prepend(speaker);
+      }
     }
   }
 
