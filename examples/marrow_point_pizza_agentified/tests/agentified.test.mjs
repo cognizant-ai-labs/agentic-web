@@ -713,6 +713,7 @@ class AgentifiedSiteTest {
         kind: "remote",
         url: partner.url,
         label: partner.label,
+        callerSpec: spec,
       });
       assert.ok(loaded.manifest.allowed_peers.includes(new URL(partner.url).origin), `allowed_peers lacks ${new URL(partner.url).origin}.`);
       assert.ok(spec.instructions.includes(`ask ${name} what it offers and how to book`), `The instructions do not say what to ask ${name}.`);
@@ -2050,6 +2051,33 @@ class AgentifiedSiteTest {
     }
     return new Response("Not found", {status: 404});
   }
+
+  /**
+   * The chat asks for a key only when the site uses a real model, does not pay for it,
+   * and has no key. A site that pays for its router needs no key from the visitor.
+   */
+  static async testNeedsKey() {
+    assert.equal(AssistantMount.needsKey(AgentifiedSiteTest.engineWith({})), true);
+    assert.equal(AssistantMount.needsKey(AgentifiedSiteTest.engineWith({byokKey: "demo"})), true);
+    assert.equal(AssistantMount.needsKey(AgentifiedSiteTest.engineWith({byokKey: "sk-visitor-0000"})), false);
+    assert.equal(AssistantMount.needsKey(AgentifiedSiteTest.engineWith({publisherFundedLLM: true})), false);
+    assert.equal(AssistantMount.needsKey(AgentifiedSiteTest.engineWith({mockLLM: true})), false);
+  }
+
+  /**
+   * An engine stand-in with no key, a real model and no publisher funding.
+   *
+   * :param fields: The fields to change.
+   * :return: The stand-in.
+   */
+  static engineWith(fields) {
+    return {
+      mockLLM: false,
+      publisherFundedLLM: false,
+      byokKey: "",
+      ...fields,
+    };
+  }
 }
 
 AgentifiedSiteTest.fillPageText(PAGE_HTML, document);
@@ -2087,3 +2115,4 @@ test("an add and an order work in one visitor message", AgentifiedSiteTest.testA
 test("each text field at its limit is accepted", AgentifiedSiteTest.testTextLimits);
 // This one compares the assistant's order with the page form's, so it runs last.
 test("an approved order stores the same record as the page's own form", AgentifiedSiteTest.testApprovedIrreversibleCall);
+test("the chat asks for a key only when the site needs one from the visitor", AgentifiedSiteTest.testNeedsKey);

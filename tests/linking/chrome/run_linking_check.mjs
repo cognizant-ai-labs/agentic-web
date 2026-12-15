@@ -181,6 +181,17 @@ class LinkingCheck {
    * partner's window. No model request may hold those details. The tour date is set when
    * the check runs, a few days ahead, so the trip can be booked online.
    */
+  static PRIVATE_CODE = {
+    // What the calling site's model asks the tour site in each turn of C12, and what the
+    // visitor types. The router tells the partner's requests by these texts.
+    book: "Book the 10:00 Seal Rocks Cruise three days from today for 2 adults.",
+    bookMessage: "Please book the 10:00 Seal Rocks Cruise three days from now for 2 adults.",
+    cancel: "Cancel the trip booked in this chat.",
+    cancelMessage: "Please cancel my tour.",
+    // The tour site's shared cancel, which reads the code from sly_data.
+    tool: "website_cancel_tour_booking",
+  };
+
   static WRITES = {
     tours: {
       tool: "website_book_departure",
@@ -198,8 +209,11 @@ class LinkingCheck {
         email: "ada.lovelace@example.com",
         phone: "555 0100 200",
       },
-      resultKeys: ["ok", "code", "status", "trips", "total", "cancelBy", "note"],
-      id: "code",
+      // The reservation code is private context (sly_data): not in the result, and shown
+      // only to the visitor, in the chat's private note.
+      resultKeys: ["ok", "status", "trips", "total", "cancelBy", "note"],
+      id: null,
+      privateKey: "Tour code",
     },
     pizza: {
       tool: "website_place_order",
@@ -901,6 +915,9 @@ class LinkingCheck {
         await this.casePartnerWrite(context, true);
         await this.casePartnerWrite(context, false);
       }
+      if (context.partnerRole === "tours" && context.shared.tools.includes(LinkingCheck.PRIVATE_CODE.tool)) {
+        await this.casePrivateCode(context);
+      }
       if (this.options.sameHost) {
         await this.caseSameHost(context);
       }
@@ -1554,7 +1571,15 @@ class LinkingCheck {
     }
     const result = receipt !== null && receipt.result ? receipt.result : {};
     expect(checks, receipt !== null && receipt.status === "succeeded", `the write's receipt says succeeded (${receipt === null ? "no result" : receipt.status})`);
-    if (submit) {
+    if (submit && write.id === null) {
+      // The code is private: the chat's note shows it to the visitor, and the result the
+      // partner's model read has none.
+      const note = evidence.privateNotes.join("\n");
+      const code = (note.match(/HT-[A-Z0-9]{4}/) || [""])[0];
+      expect(checks, result.ok === true && note.includes(`${write.privateKey}: ${code}`) && code !== "", `the chat's private note shows the ${write.privateKey.toLowerCase()} ("${note.replace(/\s+/g, " ")}")`);
+      expect(checks, code !== "" && !JSON.stringify(result).includes(code), "the result the partner's model read has no code");
+      expect(checks, JSON.stringify(Object.keys(result)) === JSON.stringify(write.resultKeys), `the result has only ${write.resultKeys.join(", ")} (${Object.keys(result).join(", ")})`);
+    } else if (submit) {
       expect(checks, result.ok === true && typeof result[write.id] === "string" && result[write.id].length > 0, `the result has ${write.id} ${result[write.id]}`);
       expect(checks, JSON.stringify(Object.keys(result)) === JSON.stringify(write.resultKeys), `the result has only ${write.resultKeys.join(", ")} (${Object.keys(result).join(", ")})`);
     } else {
@@ -1573,6 +1598,131 @@ class LinkingCheck {
       `the partner's agent called ${write.tool}; the window ${submit ? "booked or ordered" : "was cancelled"}`,
     ];
     await this.record(submit ? "C10" : "C11", context.name, LinkingCheck.status(checks), checks, notes, evidence);
+  }
+
+  /**
+   * C12: a booking code stays private over two turns of one chat. The tour site's agent
+   * books, and the code comes back as private context (sly_data): the chat shows it to
+   * the visitor, and the result the agents read has none. In the next turn the agent
+   * cancels with no arguments. The code goes to the tour site's window as sly_data, and
+   * the visitor types their last name there. The code did not change, so the chat shows
+   * no new note. No model request in either turn holds the code or a detail typed in a
+   * window.
+   *
+   * :param context: The direction context.
+   */
+  async casePrivateCode(context) {
+    const write = LinkingCheck.WRITES[context.partnerRole];
+    const words = LinkingCheck.PRIVATE_CODE;
+    const args = Object.assign({}, write.args);
+    args.date = LinkingCheck.daysAhead(3);
+    const typed = Object.values(write.fields);
+    const shots = path.join(this.out, "cases");
+    const since = Date.now();
+    const run = new LinkCallRun(this.client, LinkingCheck.KEY);
+    let error = null;
+    let booked = null;
+    let cancelled = null;
+    this.router.aim(context.tool, null);
+    this.router.watch(typed);
+    this.router.keep(true);
+    try {
+      await run.open(context.callerUrl);
+      await run.applySetup(`http://127.0.0.1:${LinkingCheck.ROUTER_PORT}/v1`, LinkingCheck.VISITOR_MODEL);
+      this.router.use(words.book, 1);
+      this.router.read(write.tool, args);
+      await run.turn(words.bookMessage, "allow", LinkingCheck.TURN_TIMEOUT_MS, {
+        origin: context.partnerOrigin,
+        fields: write.fields,
+        submit: true,
+        screenshot: path.join(shots, `C12-${context.name}-1-booking-window.png`),
+      });
+      await run.finish();
+      booked = run.evidence();
+      await run.screenshot(run.page, path.join(shots, `C12-${context.name}-2-chat-after-booking.png`));
+      run.nextWindow();
+      this.router.use(words.cancel, 1);
+      this.router.read(words.tool, {});
+      await run.turn(words.cancelMessage, "allow", LinkingCheck.TURN_TIMEOUT_MS, {
+        origin: context.partnerOrigin,
+        fields: {
+          lastName: write.fields.lastName,
+        },
+        submit: true,
+        screenshot: path.join(shots, `C12-${context.name}-3-cancel-window.png`),
+      });
+      await run.finish();
+      cancelled = run.evidence();
+      await run.screenshot(run.page, path.join(shots, `C12-${context.name}-4-chat-after-cancel.png`));
+    } catch (caught) {
+      error = String(caught.message || caught);
+    } finally {
+      await run.close();
+      this.router.read(null, null);
+      this.router.watch([]);
+    }
+    const bodies = this.router.bodies;
+    this.router.keep(false);
+    const records = this.routerSince(since);
+    const partnerLog = await this.serverLog(context.partnerRole, since);
+    const checks = [];
+    const expect = LinkingCheck.expect;
+    expect(checks, error === null, `the driver ran without error (${error})`);
+    expect(checks, booked !== null && booked.outcome === "ended", `the booking turn ended (${booked?.outcome})`);
+    expect(checks, cancelled !== null && cancelled.outcome === "ended", `the cancel turn ended (${cancelled?.outcome})`);
+    // The receipts the partner's model read, by action name.
+    const receipts = {};
+    for (const record of records) {
+      if (record.kind === "chat" && record.role === "partner" && record.lastToolResult) {
+        try {
+          const receipt = JSON.parse(record.lastToolResult);
+          receipts[String(receipt.action).split("#").pop()] = receipt;
+        } catch (caught) {
+          // Not a website tool's receipt.
+        }
+      }
+    }
+    const booking = receipts.book_departure || null;
+    const cancel = receipts.cancel_tour_booking || null;
+    const afterBooking = booked === null ? "" : booked.privateNotes.join("\n");
+    const code = (afterBooking.match(/HT-[A-Z0-9]{4}/) || [""])[0];
+    expect(checks, booking !== null && booking.status === "succeeded" && booking.result.ok === true, `the booking's receipt says succeeded (${booking?.status})`);
+    expect(checks, code !== "" && afterBooking.includes(`Tour code: ${code}`) && afterBooking.includes("The assistant can't see this"), `after the booking, the chat's private note shows the code ("${afterBooking.replace(/\s+/g, " ")}")`);
+    expect(checks, booking !== null && code !== "" && !JSON.stringify(booking).includes(code), "the booking's result, which the tour site's model read, has no code");
+    expect(checks, booked !== null && !String(booked.finalAnswer).includes(code) && String(booked.finalAnswer).startsWith(`CALLER_FINAL: PARTNER_ANSWER: ${write.tool} said status succeeded`), `the booking reached the guesthouse's answer without the code ("${String(booked?.finalAnswer).slice(0, 160)}")`);
+    const cancelWindow = cancelled === null ? "" : String(cancelled.partnerWindow.text);
+    expect(checks, cancelled !== null && String(cancelled.partnerWindow.url).startsWith(`${context.partnerOrigin}/bridge/action-bridge.html`), `the cancel opened the tour site's bridge page (${cancelled?.partnerWindow.url})`);
+    expect(checks, code !== "" && cancelWindow.includes(code), "the cancel window on the tour site got the code as sly_data and showed it to the visitor");
+    expect(checks, cancel !== null && cancel.status === "succeeded" && cancel.result.ok === true && cancel.result.status === "cancelled", `the cancel's receipt says cancelled (${cancel === null ? "no receipt" : JSON.stringify(cancel.result).slice(0, 160)})`);
+    const notesAfterCancel = cancelled === null ? -1 : cancelled.privateNotes.length;
+    expect(checks, booked !== null && notesAfterCancel === booked.privateNotes.length, `after the cancel, the chat shows no new private note (${notesAfterCancel} notes, ${booked?.privateNotes.length} after the booking)`);
+    expect(checks, cancelled !== null && String(cancelled.finalAnswer).startsWith(`CALLER_FINAL: PARTNER_ANSWER: ${words.tool} said status succeeded`), `the cancel reached the guesthouse's answer ("${String(cancelled?.finalAnswer).slice(0, 160)}")`);
+    let holding = 0;
+    for (const body of bodies) {
+      if (code !== "" && body.includes(code)) {
+        holding += 1;
+      }
+    }
+    expect(checks, code !== "" && bodies.length > 0 && holding === 0, `no model request held the code (${holding} of ${bodies.length})`);
+    const seen = [];
+    for (const record of records) {
+      for (const text of record.watchedSeen || []) {
+        seen.push(`${record.role}: ${text}`);
+      }
+    }
+    expect(checks, seen.length === 0, `no model request held a detail typed in a window (${seen.join("; ")})`);
+    const cards = cancelled === null ? [] : cancelled.cardTexts;
+    expect(checks, cards.length === 2 && !cards.join("\n").includes(code), `one consent card per turn, neither with the code (${cards.length})`);
+    expect(checks, code !== "" && !JSON.stringify(partnerLog).includes(code), "no request to the tour site's server carried the code");
+    const notes = [
+      `code ${code || "(none)"}: kept as sly_data by the guesthouse's chat; ${bodies.length} model requests searched`,
+      `screenshots: ${shots}/C12-${context.name}-*.png`,
+    ];
+    await this.record("C12", context.name, LinkingCheck.status(checks), checks, notes, {
+      booked: booked,
+      cancelled: cancelled,
+      router: records,
+    });
   }
 
   /**

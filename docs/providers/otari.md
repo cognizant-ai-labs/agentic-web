@@ -77,7 +77,8 @@ Things to know:
   Look for `"type": "chat"` and `tools` in `supported_parameters`.
 - **Some models fail on every request.** With `alibaba/qwen3-14b` and
   `alibaba/qwen3-30b-a3b`, every chat fails with
-  `LLM HTTP 400: This model's maximum context length is 40960 tokens. However, you requested 40960 output tokens ...`.
+  `... refused the request (HTTP 400). It said: "This model's maximum context length is 40960 tokens."`
+  The chat's ⚙ Developer trace shows the provider's whole reply.
   The site doesn't set an output limit (`max_tokens`), and for these models the request
   then asks for the model's whole context window as output. That leaves no room for the
   prompt. Other models with the same window, such as `alibaba/qwen3-32b`, don't have this

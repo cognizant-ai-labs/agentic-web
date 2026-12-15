@@ -391,7 +391,7 @@ such as the [NANDA Index](https://nandaindex.org/) and the
 which takes pull requests. Both publish the site, so leave them to the user or ask first.
 
 Other agent sites can call this network. They run it in their own visitor's browser, on
-that visitor's key, and get no `website_*` tools. See `linking.md`.
+that visitor's key, and get only the actions this site's bridge shares. See `linking.md`.
 
 - **Network URL.** The network's address is the folder that holds `agent-manifest.json`,
   then the network name, for example `https://pizza.example/little_oven_assistant` (spec

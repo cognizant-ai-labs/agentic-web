@@ -9,11 +9,12 @@
 // sandboxed coded tool, REST/toolbox tool, remote fetched-and-run network) executes
 // identically regardless of which loop drives it. The engine selects via ctx.useLangGraph.
 
-import { ChatMessageType, filterSlyData, allowedDownstreamSly, parseExternalAgent } from "./kernel.js";
-import { actionContext, proposalRefs } from "./actions.js";
+import { ChatMessageType, filterSlyData, allowedDownstreamSly, allowedFromDownstreamSly, parseExternalAgent } from "./kernel.js";
+import { actionContext, pickSlyData, proposalRefs } from "./actions.js";
 import { parseAgentResponse, agentPresentationContext, normalizePresentation, consolidateIntakePresentations } from "./cruse.js";
 import { applyPendingSteering, runInterruptibleModelCall } from "./turn-control.js";
 import { assertModelForRouter, effectiveModel } from "./model.js";
+import { RemoteRegistry } from "./remote.js";
 
 let invocationSequence = 0;
 
@@ -53,13 +54,17 @@ export function requiresThirdPartyApproval(ref, baseOrigin) {
 
 export function remoteIsInChain(ref, baseOrigin, chain = []) {
   try {
-    const parsed = parseExternalAgent(ref, baseOrigin);
-    return chain.includes(`${parsed.origin}::${parsed.agentName}`);
+    // The same key the engine gives a running network: the folder it is served from,
+    // then its name. baseOrigin is the folder of the network that lists ref.
+    return chain.includes(RemoteRegistry.peerOf(ref, baseOrigin).key);
   } catch {
     return false;
   }
 }
 
+// A partner call is counted before its consent card, so a call over a limit is
+// skipped without asking the visitor. Calls in one model step run in parallel, so
+// a check that did not count would let two calls to one partner both ask.
 export function consumeRemoteBudget(composition, targetKey, now = Date.now()) {
   if (!composition) return null;
   if (now >= composition.deadline) return "the composition deadline was reached";
@@ -71,6 +76,15 @@ export function consumeRemoteBudget(composition, targetKey, now = Date.now()) {
   composition.remoteCalls += 1;
   composition.peerCalls.set(targetKey, prior + 1);
   return null;
+}
+
+// A call the visitor declined gives its place back, so it does not use up a limit.
+export function releaseRemoteBudget(composition, targetKey) {
+  if (!composition) return;
+  composition.remoteCalls = Math.max(0, composition.remoteCalls - 1);
+  const prior = composition.peerCalls.get(targetKey) || 0;
+  if (prior > 1) composition.peerCalls.set(targetKey, prior - 1);
+  else composition.peerCalls.delete(targetKey);
 }
 
 export function consumeAgentBudget(composition, now = Date.now()) {
@@ -160,6 +174,7 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
   const { network } = ctx;
   const toolByName = new Map();
   const toolSchemas = [];
+  const actions = siteActions(ctx, network);
   for (const ref of spec.tools || []) {
     const c = network.classifyTool(ref);
     if (c.kind === "missing") continue;
@@ -201,30 +216,51 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
       const name = safeName(parseExternalAgent(ref, ctx.baseOrigin).agentName);
       const host = hostOfUrl(ref);
       const label = ctx.network.linkLabels?.[ref] || name;
-      toolByName.set(name, { kind: "remote", url: ref, label });
+      // callerSpec is the agent that has this tool. Its allow rules decide the sly_data
+      // that goes to the partner and comes back.
+      toolByName.set(name, { kind: "remote", url: ref, label, callerSpec: spec });
       toolSchemas.push(schemaFor(name, { description: `Hand off to the ${label} network. Provide a natural-language request.` }));
     } else if (c.kind === "link") {
       // A dangling HOCON reference remains callable. Resolution is deferred until
       // the model actually selects it, at which point the UI asks for a peer URL.
       const name = safeName(ref);
-      toolByName.set(name, { kind: "link", reference: ref });
+      toolByName.set(name, { kind: "link", reference: ref, callerSpec: spec });
       toolSchemas.push(schemaFor(name, {
         description: `Hand off to the linked agent network "${ref}". If it is not linked yet, ask the developer for its nsDeploy site URL.`,
       }));
+    } else if (c.kind === "toolbox" && siteActionName(c.spec)) {
+      // Publisher opt-in: a toolbox agent that names a site action gives it to the agents
+      // that list it, as a neuro-san toolbox does for a coded tool. In a network with
+      // toolbox agents, an agent gets no other website actions. The model sees the toolbox
+      // agent's name with the action's own description and input schema.
+      // websiteToolRefusal says which ones this network may call.
+      const action = actions.get(siteActionName(c.spec));
+      const reason = websiteToolRefusal(ctx, action);
+      if (reason) {
+        ctx.trace?.note("toolbox_skip", { parent: parentSpan, origin: ctx.displayOrigin, tool: ref, toolbox: c.spec.toolbox, reason });
+        continue;
+      }
+      const name = safeName(c.ref);
+      if (toolByName.has(name)) throw new Error(`Duplicate website tool: ${name}`);
+      toolByName.set(name, { kind: "website", ref: action.ref, parallelSafe: false });
+      toolSchemas.push(schemaFor(name, { description: action.description, parameters: action.inputSchema }));
     } else {
       const name = safeName(c.ref);
       toolByName.set(name, c);
       toolSchemas.push(schemaFor(name, c.spec.function));
     }
   }
-  // Publisher opt-in: expose selected website actions as model tools. websiteToolRefusal
-  // says which ones this network may call.
-  for (const action of ctx.actions?.catalog({ base: ctx.baseOrigin, network: network.name }) || []) {
-    if (websiteToolRefusal(ctx, action)) continue;
-    const name = `website_${action.name}`;
-    if (toolByName.has(name)) throw new Error(`Duplicate website tool: ${name}`);
-    toolByName.set(name, { kind: "website", ref: action.ref, parallelSafe: false });
-    toolSchemas.push(schemaFor(name, { description: action.description, parameters: action.inputSchema }));
+  // A network file built before toolbox agents names none. Each of its agents then gets
+  // every action websiteToolRefusal allows, as older runtimes gave them, so a partner that
+  // has not rebuilt keeps its actions.
+  if (!namesWebsiteToolbox(network)) {
+    for (const action of actions.values()) {
+      if (websiteToolRefusal(ctx, action)) continue;
+      const name = `website_${action.name}`;
+      if (toolByName.has(name)) throw new Error(`Duplicate website tool: ${name}`);
+      toolByName.set(name, { kind: "website", ref: action.ref, parallelSafe: false });
+      toolSchemas.push(schemaFor(name, { description: action.description, parameters: action.inputSchema }));
+    }
   }
   if (network.config?.cruse) {
     toolByName.set("render_cruse", { kind: "presentation", parallelSafe: false });
@@ -245,6 +281,51 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
     }));
   }
   return { toolByName, toolSchemas };
+}
+
+// The site actions this page registered for a network, by name.
+function siteActions(ctx, network) {
+  const actions = new Map();
+  for (const action of ctx.actions?.catalog({ base: ctx.baseOrigin, network: network.name }) || []) {
+    actions.set(action.name, action);
+  }
+  return actions;
+}
+
+// The site action a toolbox agent names, or null. The site's toolbox tools are called
+// website_<action>, as an agent lists them in its tools; the build adds the toolbox agent
+// for each such name. A toolbox agent with a URL is a REST tool.
+function siteActionName(spec) {
+  if (!spec || typeof spec.toolbox !== "string" || spec.args?.url) return null;
+  return spec.toolbox.startsWith("website_") ? spec.toolbox.slice("website_".length) : null;
+}
+
+// Whether any agent in the network is a toolbox agent for a site action. A network file
+// built before toolbox agents has none.
+function namesWebsiteToolbox(network) {
+  for (const agent of network.config?.tools || []) {
+    if (siteActionName(agent)) return true;
+  }
+  return false;
+}
+
+// Whether one agent gets at least one website tool from buildToolTable: an entry in its
+// tools that names an action this network may call or, in an older network file, any
+// action this network may call.
+function agentHasWebsiteTools(ctx, network, spec) {
+  const actions = siteActions(ctx, network);
+  if (!namesWebsiteToolbox(network)) {
+    for (const action of actions.values()) {
+      if (!websiteToolRefusal(ctx, action)) return true;
+    }
+    return false;
+  }
+  for (const ref of spec?.tools || []) {
+    const entry = typeof ref === "string" ? network.getAgentSpec(ref) : null;
+    const action = siteActionName(entry);
+    if (action && !websiteToolRefusal(ctx, actions.get(action))) return true;
+  }
+  return false;
 }
 
 // Merge a coded tool's returned sly_data back into the context with output
@@ -290,6 +371,16 @@ function changed(a, b) {
   try { return JSON.stringify(a) !== JSON.stringify(b); } catch { return true; }
 }
 
+// The error for a tool call that failed after something ran, such as a call to a
+// partner network that failed while it ran. executeToolCalls reports the call as failed
+// and gives the model this text instead of "Error from tool '<name>': ...", which the
+// template's rules read as "nothing ran" (templates/network.hocon).
+export function toolFailure(text, cause) {
+  const error = new Error(text, { cause });
+  error.toolResult = text;
+  return error;
+}
+
 // Execute sibling tool calls concurrently while preserving their model-visible
 // result order. Each sibling receives a private sly_data snapshot; writes are
 // merged back in call order so a faster tool cannot create nondeterministic state.
@@ -328,7 +419,9 @@ export async function executeToolCalls(ctx, calls, parentSpan, chain, { maxConcu
         results[index] = { ...call, content, slyData: callCtx.slyData };
       } catch (error) {
         const message = String(error?.message || error);
-        const content = `Error from tool '${call.name}': ${message}`;
+        const content = typeof error?.toolResult === "string"
+          ? error.toolResult
+          : `Error from tool '${call.name}': ${message}`;
         ctx.trace.end(span, { status: "error", error: message, resultPreview: content.slice(0, 240) });
         results[index] = { ...call, content, error, slyData: callCtx.slyData };
       }
@@ -371,11 +464,23 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       throw new Error("Website action is not callable by this agent.");
     }
     const plan = ctx.actions.prepare({ kind: "action", action: entry.ref, arguments: args });
+    // The private keys the action reads go with the call, outside the model's arguments.
+    plan[0].slyData = pickSlyData(ctx.slyData, registered.slyData.reads);
     // A partner's write is confirmed in the partner's own window, not on this page.
     const confirm = registered.effect === "irreversible" && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
     const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
-    return receipts?.[0] || { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
+    const receipt = receipts?.[0];
+    if (!receipt) return { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
+    // What the action wrote to sly_data stays in this network's sly_data. The model gets
+    // the receipt without it, and the trace shows only the key names.
+    if (receipt.slyData) {
+      const written = pickSlyData(receipt.slyData, registered.slyData.writes);
+      ctx.slyData = Object.assign(ctx.slyData || {}, written);
+      delete receipt.slyData;
+      trace.note("sly_data_written", { parent: parentSpan, origin: ctx.displayOrigin, action: registered.name, keys: Object.keys(written) });
+    }
+    return receipt;
   }
 
   if (entry.kind === "agent") {
@@ -430,12 +535,24 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
   if (entry.kind === "link") {
     const target = await ctx.resolveLink(entry.reference, parentSpan);
     if (!target) return `The user did not link '${entry.reference}'. Continue without it.`;
-    return dispatchToolCall(ctx, { kind: "remote", url: target, label: entry.reference }, args, parentSpan, chain);
+    return dispatchToolCall(ctx, { kind: "remote", url: target, label: entry.reference, callerSpec: entry.callerSpec }, args, parentSpan, chain);
   }
 
   if (entry.kind === "remote") {
     const requestText = argsToText(args);
     const host = hostOfUrl(entry.url);
+    const parsed = parseExternalAgent(entry.url, ctx.baseOrigin);
+    const budgetKey = `${parsed.origin}::${parsed.agentName}`;
+    // The limits come before the card, so the visitor is only asked about a call
+    // that will run.
+    const budgetReason = consumeRemoteBudget(ctx.composition, budgetKey);
+    if (budgetReason) {
+      ctx.trace.note("composition_limit", {
+        parent: parentSpan, origin: ctx.displayOrigin, target: entry.url,
+        reason: budgetReason, remoteCalls: ctx.composition?.remoteCalls,
+      });
+      return `Skipped ${entry.label || host}: ${budgetReason}. Continue with available results and do not retry it.`;
+    }
     if (requiresThirdPartyApproval(entry.url, ctx.baseOrigin)) {
       // The third-party peer has not been fetched yet, so consent genuinely
       // precedes contact. A network published by this same site stays local.
@@ -443,22 +560,20 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
         totalTokens: Math.round((requestText.length + 300) / 4) * 2,
         costText: ctx.mock ? "$0.00 (mock)" : null,
       };
-      const decision = await ctx.requestConsent?.({
-        kind: "network", peerLabel: entry.label || host, peerOrigin: host, requestText, est,
-      });
+      let decision;
+      try {
+        decision = await ctx.requestConsent?.({
+          kind: "network", peerLabel: entry.label || host, peerOrigin: host, requestText, est,
+        });
+      } catch (err) {
+        releaseRemoteBudget(ctx.composition, budgetKey);
+        throw err;
+      }
       if (decision === "decline") {
+        releaseRemoteBudget(ctx.composition, budgetKey);
         ctx.trace.note("consent", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, decision: "declined" });
         return `The user declined to contact ${host}. Proceed without it and note that to the user.`;
       }
-    }
-    const parsed = parseExternalAgent(entry.url, ctx.baseOrigin);
-    const budgetReason = consumeRemoteBudget(ctx.composition, `${parsed.origin}::${parsed.agentName}`);
-    if (budgetReason) {
-      ctx.trace.note("composition_limit", {
-        parent: parentSpan, origin: ctx.displayOrigin, target: entry.url,
-        reason: budgetReason, remoteCalls: ctx.composition?.remoteCalls,
-      });
-      return `Skipped ${entry.label || host}: ${budgetReason}. Continue with available results and do not retry it.`;
     }
     // Approved — only now fetch-and-run the peer network.
     let session;
@@ -470,13 +585,23 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       }
       throw err;
     }
-    const downstreamSly = filterSlyData(ctx.slyData, allowedDownstreamSly(ctx.network.getAgentSpec(ctx.frontMan)) || []);
+    // As in neuro-san, the agent that makes the call sets the sly_data rules for it.
+    const callerSpec = entry.callerSpec || ctx.network.getAgentSpec(ctx.frontMan);
+    const downstreamSly = filterSlyData(ctx.slyData, allowedDownstreamSly(callerSpec) || []);
     const request = {
       user_message: { type: ChatMessageType.HUMAN, text: requestText },
       sly_data: downstreamSly,
       chat_filter: { chat_filter_type: "MINIMAL" },
     };
-    const result = await session.invoke(request, { parentSpan, chain, composition: ctx.composition });
+    const { result, slyData: returned } = await session.invoke(request, { parentSpan, chain, composition: ctx.composition });
+    // Keep only the fields this agent accepts back (allow.from_downstream). They join this
+    // call's sly_data, never the text the model reads. "__proto__" would change the
+    // object's prototype instead of adding a field, so it is skipped.
+    const accepted = filterSlyData(returned, allowedFromDownstreamSly(callerSpec));
+    for (const [key, value] of Object.entries(accepted)) if (key !== "__proto__") ctx.slyData[key] = value;
+    if (Object.keys(accepted).length) {
+      trace.note("sly_data_accepted", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, keys: Object.keys(accepted) });
+    }
     for (const ref of proposalRefs(result)) ctx.allowedActionRefs?.add(ref);
     return result;
   }
@@ -513,10 +638,13 @@ export async function runAgent(ctx, agentName, userText, parentSpan, chain) {
   // An action that is not a tool here is offered as a proposal instead.
   const proposalCatalog = catalog.filter(action => websiteToolRefusal(ctx, action));
   // A partner network that shares no actions gets no note: "report a missing
-  // integration" would be wrong, since another site called it on purpose.
+  // integration" would be wrong, since another site called it on purpose. The note about
+  // website tools goes only to an agent that has some. With toolbox agents, an agent may
+  // have none while others in the network do.
   const websiteContext = proposalCatalog.length || (!catalog.length && ctx.isTop)
     ? actionContext(proposalCatalog)
     : !catalog.length ? ""
+    : !agentHasWebsiteTools(ctx, ctx.network, ctx.network.getAgentSpec(agentName)) ? ""
     : "\nWebsite operations are connected as website_* tools. CRUSE forms remain available to collect missing details in one step. Return an ordinary form without submit.actions; its submitted values arrive as CRUSE interaction data on the next turn. Then call the appropriate website tool using those values. A form submission only supplies answers; checkout still requires the tool's browser confirmation. Do not report a missing integration.\n";
   const context = presentationContext + (presentationContext && ctx.actions ? websiteContext : "");
   const network = Object.create(ctx.network);

@@ -1,6 +1,7 @@
 // Drives one page in headless Chrome for the linking check, and records what happened:
 // each request with header flags, the console, dialogs, frames, consent cards, the chat
 // and the runtime's trace.
+import { writeFile } from "node:fs/promises";
 import { CdpClient } from "./cdp_client.mjs";
 import { PageScripts } from "./page_scripts.mjs";
 
@@ -49,6 +50,7 @@ export class LinkCallRun {
     this.windowUrl = null;
     this.windowText = null;
     this.windowActed = false;
+    this.windowShot = false;
     this.setup = null;
     this.started = Date.now();
     this.sentAt = null;
@@ -403,6 +405,13 @@ export class LinkCallRun {
       return;
     }
     try {
+      // A plan may photograph the window once its form is up, before the check acts on it.
+      if (plan.screenshot && !this.windowShot) {
+        if (await this.client.evaluate(this.windowSession, "Boolean(document.querySelector('form'))") === true) {
+          await this.screenshot(this.windowSession, plan.screenshot);
+          this.windowShot = true;
+        }
+      }
       const state = JSON.parse(await this.client.evaluate(this.windowSession, PageScripts.answerPartnerWindow(plan.fields, plan.submit)));
       if (state.acted) {
         this.windowActed = true;
@@ -494,6 +503,32 @@ export class LinkCallRun {
   }
 
   /**
+   * Forget the partner's window of the last turn, so the next turn can drive a new one.
+   * The prompts and texts so far are kept.
+   */
+  nextWindow() {
+    this.windowSession = null;
+    this.windowUrl = null;
+    this.windowText = null;
+    this.windowActed = false;
+    this.windowShot = false;
+  }
+
+  /**
+   * Save a PNG of a page or window.
+   *
+   * :param sessionId: The page or window session.
+   * :param file: The file to write.
+   */
+  async screenshot(sessionId, file) {
+    const shot = await this.client.send("Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: true,
+    }, sessionId);
+    await writeFile(file, Buffer.from(shot.data, "base64"));
+  }
+
+  /**
    * Close the page and its browser context.
    */
   async close() {
@@ -556,8 +591,12 @@ export class LinkCallRun {
       trace: [],
     };
     let finalAnswer = null;
+    // The chat's notes of private context (sly_data) it keeps for the visitor.
+    const privateNotes = [];
     for (const message of collected.messages) {
-      if (message.cls.includes("bot") && !message.cls.includes("ns-consent")) {
+      if (message.cls.includes("ns-private-note")) {
+        privateNotes.push(message.text);
+      } else if (message.cls.includes("bot") && !message.cls.includes("ns-consent")) {
         finalAnswer = message.text;
       }
     }
@@ -583,6 +622,7 @@ export class LinkCallRun {
       polledFrames: this.polledFrames,
       dialogs: this.dialogs,
       finalAnswer: this.scrub(finalAnswer),
+      privateNotes: privateNotes,
       actionStatus: collected.actionStatus,
       actionStatusDetail: this.scrub(collected.actionStatusDetail),
       agents: collected.agents,

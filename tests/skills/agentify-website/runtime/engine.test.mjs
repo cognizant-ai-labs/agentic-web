@@ -1,7 +1,8 @@
 // Checks how the skill's runtime runs a partner network for a visitor: on the visitor's
 // model, else on the calling site's front-agent model, and within the calling site's step
 // limit. The calling site's own agents keep their models and limits. Also checks the
-// publisher-funded router (spec §4): the site pays, so it takes no visitor key.
+// publisher-funded router (spec §4): the site pays, so it takes no visitor key. And
+// checks that a relative address in a partner network points to the partner's site.
 // Run from the repository root: node --test "tests/**/*.test.mjs"
 // The sites, the router and the key are fakes behind a stub fetch. No model is called.
 import assert from "node:assert/strict";
@@ -39,9 +40,10 @@ class EngineModelTest {
    *
    * :param sites: The fake sites.
    * :param visitorModel: The model the visitor picked, or "" for none.
+   * :param slyData: The sly_data the page sends with the turn, or undefined for none.
    * :return: The turn's result.
    */
-  static async runTurn(sites, visitorModel) {
+  static async runTurn(sites, visitorModel, slyData) {
     sites.install();
     try {
       // With no consent hook, the engine allows the partner call, as in a headless page.
@@ -50,7 +52,7 @@ class EngineModelTest {
         byokKey: FakeSites.KEY,
         modelOverride: visitorModel,
       });
-      return await engine.runTurn(FakeSites.REQUEST);
+      return await engine.runTurn(FakeSites.REQUEST, {slyData: slyData});
     } finally {
       sites.restore();
     }
@@ -175,6 +177,257 @@ class EngineModelTest {
   }
 
   /**
+   * A partner network that lists "/partner_more" calls its own site's second network, not
+   * a network on the visitor's site.
+   */
+  static async testPartnerRelativeAddress() {
+    const caller = FakeSites.network({}, [
+      FakeSites.agent("caller_front", [FakeSites.PARTNER_URL], {}),
+    ]);
+    const partner = FakeSites.network({}, [
+      FakeSites.agent("partner_front", ["/partner_more"], {}),
+    ]);
+    const sites = new FakeSites(caller, partner, {
+      caller_front: [FakeSites.PARTNER_TOOL],
+      partner_front: ["partner_more"],
+    });
+    // The partner publishes a second network and lets its networks call each other.
+    const manifest = FakeSites.manifest("partner_net", [FakeSites.PARTNER], FakeSites.PARTNER_ROUTER);
+    manifest.networks.push({
+      name: "partner_more",
+      hocon: "./partner_more.network.json",
+    });
+    sites.files.set(`${FakeSites.PARTNER}/agent-manifest.json`, manifest);
+    sites.files.set(`${FakeSites.PARTNER}/partner_more.network.json`, FakeSites.network({}, [
+      FakeSites.agent("more_front", [], {}),
+    ]));
+    const result = await EngineModelTest.runTurn(sites, "visitor-model");
+    assert.equal(result.text, "caller_front answer");
+    assert.equal(sites.calls("more_front"), 1, "The partner's second network did not run.");
+    assert.deepEqual(sites.unexpected, []);
+  }
+
+  /**
+   * A partner network whose name has a space runs. The URL parser encodes the space, and
+   * the engine still finds the name the manifest lists.
+   */
+  static async testPartnerNameWithSpace() {
+    const caller = FakeSites.network({}, [
+      FakeSites.agent("caller_front", [FakeSites.PARTNER_URL], {}),
+    ]);
+    const partner = FakeSites.network({}, [
+      FakeSites.agent("partner_front", ["/more desk"], {}),
+    ]);
+    const sites = new FakeSites(caller, partner, {
+      caller_front: [FakeSites.PARTNER_TOOL],
+      partner_front: ["more_desk"],
+    });
+    const manifest = FakeSites.manifest("partner_net", [FakeSites.PARTNER], FakeSites.PARTNER_ROUTER);
+    manifest.networks.push({
+      name: "more desk",
+      hocon: "./more_desk.network.json",
+    });
+    sites.files.set(`${FakeSites.PARTNER}/agent-manifest.json`, manifest);
+    sites.files.set(`${FakeSites.PARTNER}/more_desk.network.json`, FakeSites.network({}, [
+      FakeSites.agent("more_front", [], {}),
+    ]));
+    const result = await EngineModelTest.runTurn(sites, "visitor-model");
+    assert.equal(result.text, "caller_front answer");
+    assert.equal(sites.calls("more_front"), 1, "The partner's network named \"more desk\" did not run.");
+    assert.deepEqual(sites.unexpected, []);
+  }
+
+  /**
+   * A front agent whose sly_data rule is a dict, one of neuro-san's forms, still calls
+   * its partner.
+   */
+  static async testPartnerCallWithDictSlyRule() {
+    const rule = {
+      postcode: true,
+      customer_name: false,
+    };
+    const caller = FakeSites.network({}, [
+      FakeSites.agent("caller_front", [FakeSites.PARTNER_URL], {
+        allow: {to_downstream: {sly_data: rule}},
+      }),
+    ]);
+    const partner = FakeSites.network({}, [
+      FakeSites.agent("partner_front", [], {}),
+    ]);
+    const sites = new FakeSites(caller, partner, {
+      caller_front: [FakeSites.PARTNER_TOOL],
+    });
+    const result = await EngineModelTest.runTurn(sites, "visitor-model");
+    assert.equal(result.text, "caller_front answer");
+    assert.equal(sites.calls("partner_front"), 1, "The partner did not run.");
+    assert.deepEqual(sites.unexpected, []);
+  }
+
+  /**
+   * A private value the page sends. No model may ever see it.
+   */
+  static PRIVATE = "PRIVATE-AB1-2CD";
+
+  /**
+   * The sly_data the page sends with the turn.
+   */
+  static PAGE_SLY_DATA = {
+    postcode: EngineModelTest.PRIVATE,
+    customer_name: "Ada",
+  };
+
+  /**
+   * Build sites where the caller's front agent calls the partner once.
+   *
+   * :param callerAllow: The caller front agent's allow block.
+   * :param partnerAllow: The partner front agent's allow block.
+   * :return: The fake sites.
+   */
+  static slySites(callerAllow, partnerAllow) {
+    const caller = FakeSites.network({}, [
+      FakeSites.agent("caller_front", [FakeSites.PARTNER_URL], {allow: callerAllow}),
+    ]);
+    const partner = FakeSites.network({}, [
+      FakeSites.agent("partner_front", [], {allow: partnerAllow}),
+    ]);
+    return new FakeSites(caller, partner, {
+      caller_front: [FakeSites.PARTNER_TOOL],
+    });
+  }
+
+  /**
+   * The caller's rules, in all three directions, that send the postcode to the partner,
+   * take it back as partner_postcode, and hand everything to the page.
+   */
+  static CALLER_ALLOW = {
+    to_downstream: {sly_data: ["postcode"]},
+    from_downstream: {sly_data: {postcode: "partner_postcode"}},
+    to_upstream: {sly_data: true},
+  };
+
+  /**
+   * sly_data goes to the partner, comes back through both rules, and reaches the page,
+   * but never the text a model reads.
+   */
+  static async testSlyDataRoundTrip() {
+    const sites = EngineModelTest.slySites(EngineModelTest.CALLER_ALLOW, {to_upstream: {sly_data: ["postcode"]}});
+    const result = await EngineModelTest.runTurn(sites, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(sites.calls("partner_front"), 1, "The partner did not run.");
+    assert.deepEqual(result.slyData, {
+      postcode: EngineModelTest.PRIVATE,
+      customer_name: "Ada",
+      partner_postcode: EngineModelTest.PRIVATE,
+    });
+    for (const body of sites.chatBodies) {
+      assert.ok(!body.includes(EngineModelTest.PRIVATE), "A model was sent the private value.");
+    }
+    assert.deepEqual(sites.unexpected, []);
+  }
+
+  /**
+   * Nothing comes back from a partner unless the partner sends it up and the caller
+   * accepts it.
+   */
+  static async testNothingComesBackWithoutBothRules() {
+    const noPartnerRule = EngineModelTest.slySites(EngineModelTest.CALLER_ALLOW, {});
+    const first = await EngineModelTest.runTurn(noPartnerRule, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(noPartnerRule.calls("partner_front"), 1);
+    assert.deepEqual(first.slyData, EngineModelTest.PAGE_SLY_DATA);
+    const callerAllow = {
+      to_downstream: {sly_data: ["postcode"]},
+      to_upstream: {sly_data: true},
+    };
+    const noCallerRule = EngineModelTest.slySites(callerAllow, {to_upstream: {sly_data: ["postcode"]}});
+    const second = await EngineModelTest.runTurn(noCallerRule, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(noCallerRule.calls("partner_front"), 1);
+    assert.deepEqual(second.slyData, EngineModelTest.PAGE_SLY_DATA);
+  }
+
+  /**
+   * With no to_upstream rule on the front agent, the page gets no sly_data back.
+   */
+  static async testPageGetsNothingWithoutRule() {
+    const sites = EngineModelTest.slySites({}, {});
+    const result = await EngineModelTest.runTurn(sites, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(result.text, "caller_front answer");
+    assert.equal(result.slyData, undefined);
+  }
+
+  /**
+   * The agent that calls a partner sets the rule for what it sends, not the front agent.
+   * Here a helper calls the partner, so the front agent's to_downstream rule does not
+   * apply and the helper's does.
+   *
+   * :param helperDownstream: The helper's to_downstream sly_data rule, or null for none.
+   * :return: What the partner saw of the postcode, from the page's result.
+   */
+  static async partnerSeenThroughHelper(helperDownstream) {
+    const helperAllow = {
+      from_downstream: {sly_data: {postcode: "seen_by_partner"}},
+    };
+    if (helperDownstream !== null) {
+      helperAllow.to_downstream = {sly_data: helperDownstream};
+    }
+    const frontAllow = {
+      to_downstream: {sly_data: ["postcode"]},
+      to_upstream: {sly_data: true},
+    };
+    const caller = FakeSites.network({}, [
+      FakeSites.agent("caller_front", ["helper"], {allow: frontAllow}),
+      FakeSites.agent("helper", [FakeSites.PARTNER_URL], {allow: helperAllow}),
+    ]);
+    const partner = FakeSites.network({}, [
+      FakeSites.agent("partner_front", [], {allow: {to_upstream: {sly_data: true}}}),
+    ]);
+    const sites = new FakeSites(caller, partner, {
+      caller_front: ["helper"],
+      helper: [FakeSites.PARTNER_TOOL],
+    });
+    const result = await EngineModelTest.runTurn(sites, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(sites.calls("partner_front"), 1, "The partner did not run.");
+    return result.slyData?.seen_by_partner;
+  }
+
+  /**
+   * A helper with no rule sends the partner nothing, and one with a rule sends its fields.
+   */
+  static async testCallingAgentSetsDownstreamRule() {
+    assert.equal(await EngineModelTest.partnerSeenThroughHelper(null), undefined);
+    assert.equal(await EngineModelTest.partnerSeenThroughHelper(["postcode"]), EngineModelTest.PRIVATE);
+  }
+
+  /**
+   * A plain allow.sly_data rule, with no to_downstream rule, says what goes to a partner.
+   * It does not say what comes back or what reaches the page.
+   */
+  static async testPlainSlyRuleOnlySends() {
+    const partnerAllow = {to_upstream: {sly_data: {postcode: "partner_postcode"}}};
+    const sends = {
+      sly_data: ["postcode"],
+      from_downstream: {sly_data: ["partner_postcode"]},
+      to_upstream: {sly_data: true},
+    };
+    let sites = EngineModelTest.slySites(sends, partnerAllow);
+    let result = await EngineModelTest.runTurn(sites, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(sites.calls("partner_front"), 1, "The partner did not run.");
+    assert.equal(result.slyData.partner_postcode, EngineModelTest.PRIVATE);
+
+    // Here the plain rule names the returned field too, but no from_downstream rule takes it.
+    const noReturn = {
+      sly_data: ["postcode", "partner_postcode"],
+      to_upstream: {sly_data: true},
+    };
+    sites = EngineModelTest.slySites(noReturn, partnerAllow);
+    result = await EngineModelTest.runTurn(sites, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(result.slyData.partner_postcode, undefined);
+
+    sites = EngineModelTest.slySites({sly_data: ["postcode"]}, partnerAllow);
+    result = await EngineModelTest.runTurn(sites, "visitor-model", EngineModelTest.PAGE_SLY_DATA);
+    assert.equal(result.slyData, undefined);
+    assert.deepEqual(sites.unexpected, []);
+  }
+
+  /**
    * With no key, the publisher-funded router is chosen and is not called a mock. A saved
    * override that is that router stays publisher-funded.
    */
@@ -237,6 +490,14 @@ test("with no visitor model, a partner runs on the caller's front-agent model", 
 test("a model set only on the caller's front agent is passed to the partner", EngineModelTest.testAgentLevelCallerModel);
 test("a partner stops at the caller's step limit, and the caller's agents keep theirs", EngineModelTest.testPartnerStopsAtCallerSteps);
 test("a partner stops at a lower limit set on the caller's front agent", EngineModelTest.testPartnerFollowsCallerFrontLimit);
+test("a relative address in a partner network points to the partner's site", EngineModelTest.testPartnerRelativeAddress);
+test("a partner network whose name has a space runs", EngineModelTest.testPartnerNameWithSpace);
+test("a front agent with a dict sly_data rule still calls its partner", EngineModelTest.testPartnerCallWithDictSlyRule);
+test("sly_data goes to a partner, comes back and reaches the page, but no model", EngineModelTest.testSlyDataRoundTrip);
+test("nothing comes back from a partner without both rules", EngineModelTest.testNothingComesBackWithoutBothRules);
+test("with no to_upstream rule, the page gets no sly_data", EngineModelTest.testPageGetsNothingWithoutRule);
+test("the agent that calls a partner sets the rule for what it sends", EngineModelTest.testCallingAgentSetsDownstreamRule);
+test("a plain allow.sly_data rule only says what goes to a partner", EngineModelTest.testPlainSlyRuleOnlySends);
 test("with no key, the publisher-funded router is chosen and not called a mock", EngineModelTest.testFundedRouterWithNoKey);
 test("a visitor's own key goes to byok_router, never to the publisher-funded router", EngineModelTest.testVisitorKeyGoesToByok);
 test("only the manifest makes a router publisher-funded", EngineModelTest.testFundedNeedsTheManifest);

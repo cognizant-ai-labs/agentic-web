@@ -75,6 +75,23 @@ export class MockRouter {
     this.partnerRead = null;
     // Texts no model request may hold, such as details a visitor types in a partner's window.
     this.watched = [];
+    // Each chat request's body, kept in memory only while keep(true) is on, so a check can
+    // search them for a value it learns later, such as a booking code. The key is in a
+    // header, never in a body.
+    this.keepBodies = false;
+    this.bodies = [];
+  }
+
+  /**
+   * Keep every chat request's body from now on, or stop and forget them.
+   *
+   * :param on: True to keep bodies, false to stop and clear them.
+   */
+  keep(on) {
+    this.keepBodies = on;
+    if (!on) {
+      this.bodies = [];
+    }
   }
 
   /**
@@ -202,6 +219,9 @@ export class MockRouter {
       toolNames.push(String((tool.function || {}).name));
     }
     record.model = parsed.model;
+    if (this.keepBodies) {
+      this.bodies.push(body);
+    }
     record.watchedSeen = [];
     for (const text of this.watched) {
       if (body.includes(text)) {

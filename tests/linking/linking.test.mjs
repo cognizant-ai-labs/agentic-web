@@ -782,8 +782,8 @@ class LinkingTest {
     }
     const setup = await LinkingTest.setUp(direction, 2);
     const run = await LinkingTest.run(setup, "", "allow");
-    // The runtime shows the card before it checks the limits, so each call has one.
-    t.diagnostic(`Consent cards shown: ${run.cards.length}`);
+    // The runtime checks the limits before the card, so the skipped call asks nothing.
+    assert.equal(run.cards.length, 1, "The visitor was asked about a call that was then skipped.");
     assert.equal(LinkingTest.events(run.trace, "remote_call", "start").length, 1, "The partner ran more than once.");
     assert.equal(setup.router.partnerChats().length, 1);
     const results = LinkingTest.lastResults(setup.router);

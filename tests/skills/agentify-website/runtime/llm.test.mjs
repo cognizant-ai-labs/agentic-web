@@ -1,6 +1,8 @@
 // Checks how the skill's runtime puts streamed tool calls together, and that a Gemini
-// thought signature goes back to the model on the call it came with. Also checks that a
-// publisher-funded router gets no key and that its refusals reach the visitor.
+// thought signature goes back to the model on the call it came with, and that a call
+// with no arguments goes back with "{}". Also checks that a publisher-funded router gets
+// no key and that its refusals reach the visitor, and that a provider's error reply
+// reaches the visitor as a short message.
 // Run from the repository root: node --test "tests/**/*.test.mjs"
 // The router, key and signature are fakes behind a stub fetch. No model is called.
 import assert from "node:assert/strict";
@@ -332,6 +334,34 @@ class LlmClientTest {
   }
 
   /**
+   * A call streamed with a name and no arguments goes back with "{}", not "".
+   */
+  static async testCallWithNoArguments() {
+    const deltas = [
+      {
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_n",
+            type: "function",
+            function: {
+              name: "list_rooms",
+              arguments: "",
+            },
+          },
+        ],
+      },
+    ];
+    const run = await LlmClientTest.run([
+      LlmClientTest.stream(deltas, "tool_calls"),
+      LlmClientTest.stream([{content: "Two rooms are free."}], "stop"),
+    ]);
+    const sent = run.bodies[1].messages[1];
+    assert.equal(sent.role, "assistant");
+    assert.equal(sent.tool_calls[0].function.arguments, "{}");
+  }
+
+  /**
    * The first call's arguments in the tests of other stream shapes.
    */
   static ARGS_A = "{\"request\":\"ask agent_a\"}";
@@ -548,7 +578,71 @@ class LlmClientTest {
     assert.equal(said.error.message, "Today's free allowance is used up.");
     assert.deepEqual(said.updates, [{httpStatus: 429}]);
     const empty = await LlmClientTest.callOnce({publisherFunded: true}, text(""));
-    assert.equal(empty.error.message, "LLM HTTP 429: ");
+    assert.equal(empty.error.message,
+      "The AI provider at router.test has reached its limit (HTTP 429). "
+      + "Wait a minute and try again, or choose another provider in ⚙ AI model settings.");
+  }
+
+  /**
+   * A provider's 429, in OpenAI's error shape.
+   */
+  static QUOTA_BODY = JSON.stringify({
+    error: {
+      message: "You exceeded your current quota, please check your plan and billing details.",
+      code: 429,
+    },
+  });
+
+  /**
+   * Answer a model call with the provider's 429.
+   *
+   * :return: The response.
+   */
+  static quotaReply() {
+    return new Response(LlmClientTest.QUOTA_BODY, {
+      status: 429,
+      headers: {"Content-Type": "application/json"},
+    });
+  }
+
+  /**
+   * A provider's JSON error reaches the visitor as a short message, not as raw JSON. The
+   * trace keeps the status and the reply as it came.
+   */
+  static async testProviderErrorIsShort() {
+    const run = await LlmClientTest.callOnce({apiKey: "sk-visitor-0000000000"}, LlmClientTest.quotaReply);
+    assert.equal(run.error.name, "ProviderHttpError");
+    assert.equal(run.error.message,
+      "The AI provider at router.test has reached its limit (HTTP 429). "
+      + "Wait a minute and try again, or choose another provider in ⚙ AI model settings. "
+      + "It said: \"You exceeded your current quota, please check your plan and billing details.\"");
+    assert.deepEqual(run.updates, [
+      {
+        httpStatus: 429,
+        responseText: LlmClientTest.QUOTA_BODY,
+      },
+    ]);
+  }
+
+  /**
+   * A router that repeats the visitor's key in its 401 (#192). Neither the chat message
+   * nor the reply the trace keeps holds the key.
+   */
+  static async testKeyIsRemovedFromProviderError() {
+    const key = "sk-test-VISITOR-KEY-0000-1111-2222";
+    const reply = JSON.stringify({error: {message: `Invalid API key: ${key}`}});
+    const run = await LlmClientTest.callOnce({apiKey: key},
+      () => new Response(reply, {status: 401, headers: {"Content-Type": "application/json"}}));
+    assert.equal(run.error.message,
+      "The AI provider at router.test did not accept the key (HTTP 401). "
+      + "Check the key in ⚙ AI model settings. It said: \"Invalid API key: [key removed]\"");
+    assert.deepEqual(run.updates, [
+      {
+        httpStatus: 401,
+        responseText: JSON.stringify({error: {message: "Invalid API key: [key removed]"}}),
+      },
+    ]);
+    assert.ok(!JSON.stringify({message: run.error.message, body: run.error.body}).includes(key));
   }
 }
 
@@ -556,6 +650,7 @@ test("Gemini's two calls in one step stay two calls, and the first keeps its sig
 test("the next request sends the signature back on the call it came with", LlmClientTest.testSignatureGoesBack);
 test("numbered pieces of two calls are joined as before", LlmClientTest.testNumberedPieces);
 test("with no index, a piece with no id joins the call before it", LlmClientTest.testUnnumberedPiecesWithoutId);
+test("a call with no arguments goes back with \"{}\"", LlmClientTest.testCallWithNoArguments);
 test("two calls that are both numbered 0 stay two calls", LlmClientTest.testEveryCallIndexZero);
 test("two calls with index null stay two calls", LlmClientTest.testIndexNull);
 test("two Gemini calls with empty or no ids keep their own names, arguments and signatures", LlmClientTest.testCallsWithoutIds);
@@ -565,3 +660,5 @@ test("numbered calls that start out of order come out in index order", LlmClient
 test("a publisher-funded client sends no key", LlmClientTest.testFundedSendsNoKey);
 test("a plain router with no key stops before any request", LlmClientTest.testPlainRouterNeedsKey);
 test("a publisher-funded refusal is shown as written and keeps its status", LlmClientTest.testFundedRefusal);
+test("a provider's JSON error reaches the visitor as a short message", LlmClientTest.testProviderErrorIsShort);
+test("the visitor's key is removed from a provider's error and the trace", LlmClientTest.testKeyIsRemovedFromProviderError);

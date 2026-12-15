@@ -4,19 +4,22 @@
 // A booking is a write, so the runtime runs it in a window on this site that the visitor
 // sees. This module shows the trip and a details form there, with the site's own
 // stylesheet. The visitor types their name, email and phone here, and the calling
-// assistant gets back only the reservation code and the trip.
+// assistant gets back only the trip. The reservation code goes back as private context
+// (sly_data): the visitor's chat shows it to them, and no agent sees it.
 import { Calendar } from "../js/calendar.js";
 import { FareCalculator } from "../js/fare-calculator.js";
 import { TourData } from "../js/tour-data.js";
 import { ToursPage } from "../js/tours-page.js";
 import { TripBook } from "../js/trip-book.js";
+import { SavedTrips } from "./saved-trips.js";
 
 /**
  * Shares a booking of one departure for a party, in one call, with the trip book rules
  * the page uses.
  *
- * The window starts a fresh trip book, like a fresh tour page, so the booking lives only
- * in that window. A real site would send it to its own server here.
+ * The window starts a fresh trip book, like a fresh tour page, with the bookings earlier
+ * windows saved (saved-trips.js), and saves its own booking there, so a cancel window can
+ * find it. A real site would send it to its own server here.
  */
 export class BookingWindow {
   /**
@@ -103,13 +106,17 @@ export class BookingWindow {
   static definition() {
     return {
       name: "book_departure",
-      description: "Book one departure for a party, in one call. Call find_departures first and use its tourId and time. A window opens on this site, where the visitor checks the trip and types their own name, email and phone, so never ask for them. It returns only once the visitor has booked or cancelled there: with ok true, the trip is booked and the window has closed. Returns the reservation code, the trip, the total and the cancelling terms, or ok false with the site's reason, such as the visitor cancelling. Takes no payment: the visitor pays at the ticket hut.",
+      description: "Book one departure for a party, in one call. Call find_departures first and use its tourId and time. A window opens on this site, where the visitor checks the trip and types their own name, email and phone, so never ask for them. It returns only once the visitor has booked or cancelled there: with ok true, the trip is booked and the window has closed. Returns the trip, the total and the cancelling terms, or ok false with the site's reason, such as the visitor cancelling. The reservation code is not in the result: the visitor's chat shows it to them privately, so never ask for it or make one up. Takes no payment: the visitor pays at the ticket hut.",
       effect: "irreversible",
       availability: "bridge",
       callerOrigins: BookingWindow.CALLERS,
       // The form below shows the trip and asks the visitor to book or cancel, so the
       // runtime's generic dialog is not needed.
       confirmsInWindow: true,
+      // The reservation code goes back as private context, not in the result.
+      slyData: {
+        writes: ["tour_code"],
+      },
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -200,6 +207,7 @@ export class BookingWindow {
    */
   static book(args, context) {
     const book = new TripBook();
+    SavedTrips.addTo(book);
     const trip = TripBook.copyTrip(args);
     // A trip the site would refuse gets no form.
     const problem = book.basketProblem([trip]);
@@ -275,7 +283,7 @@ export class BookingWindow {
     intro.append(
       BookingWindow.element("p", "Booking from another site's chat", "eyebrow"),
       BookingWindow.element("h1", "Book your trip"),
-      BookingWindow.element("p", `The assistant on ${state.caller} asked us to book this trip for you. Type your details here, not in the chat. When you book, its chat gets the reservation code and the trip, not your details.`, "note"),
+      BookingWindow.element("p", `The assistant on ${state.caller} asked us to book this trip for you. Type your details here, not in the chat. When you book, its assistant gets only the trip. Its chat shows you the reservation code, but the assistant never sees the code or your details.`, "note"),
     );
     return intro;
   }
@@ -444,6 +452,7 @@ export class BookingWindow {
       return;
     }
     const result = state.book.reserve([state.trip], contact);
+    SavedTrips.save(result.reservation);
     state.done = true;
     box.replaceChildren(BookingWindow.confirmation(state, result.reservation));
     state.resolve(BookingWindow.describe(result.reservation));
@@ -492,7 +501,7 @@ export class BookingWindow {
         ["Email", reservation.contact.email],
         ["Phone", reservation.contact.phone],
       ]),
-      BookingWindow.element("p", `This window closes now. The chat on ${state.caller} shows the code too.`, "note"),
+      BookingWindow.element("p", `This window closes now. The chat on ${state.caller} shows you the code too, and its assistant cannot see it.`, "note"),
     );
     return box;
   }
@@ -522,10 +531,11 @@ export class BookingWindow {
 
   /**
    * Describe a reservation for the calling assistant. It leaves out the visitor's name,
-   * email and phone: they stay in this site's window.
+   * email and phone: they stay in this site's window. The code goes in sly_data, which the
+   * runtime takes out of the result before any model sees it.
    *
    * :param reservation: The new reservation.
-   * :return: The code, status, trips, total and cancelling terms.
+   * :return: The status, trips, total and cancelling terms, with the code in sly_data.
    */
   static describe(reservation) {
     // describeReservation uses no page state, so a page object without a document works.
@@ -533,12 +543,14 @@ export class BookingWindow {
     const described = page.describeReservation(reservation, TripBook.lastCancelDay(reservation.trips));
     return {
       ok: true,
-      code: described.code,
       status: described.status,
       trips: described.trips,
       total: described.total,
       cancelBy: described.cancelBy,
-      note: `Booked. The visitor checked the trip and typed their details in this site's window, which has now closed. ${described.note}`,
+      note: `Booked. The visitor checked the trip and typed their details in this site's window, which has now closed. Their chat shows them the reservation code privately. ${described.note}`,
+      sly_data: {
+        tour_code: described.code,
+      },
     };
   }
 

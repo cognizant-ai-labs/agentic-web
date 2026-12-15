@@ -3,6 +3,8 @@
 // page's agents may also call, takes the same input as the page's action of that name, and
 // answers as the page's own action does, without the basket and panels only the page has.
 // The booking is for the guesthouse, and keeps the visitor's details in this site's window.
+// Its reservation code goes back as private context (sly_data), and the shared cancel
+// reads it from there.
 // These tests use the real page code with a stub document. They call no LLM provider.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -12,6 +14,7 @@ import { StubParser } from "./stub_parser.mjs";
 
 const { registerActions } = await import("../bridge/bridge-actions.js");
 const { BookingWindow } = await import("../bridge/booking-window.js");
+const { CancelWindow } = await import("../bridge/cancel-window.js");
 const { TripBook } = await import("../js/trip-book.js");
 // The page's HTML, which the bridge fetches for its facts.
 const PAGE_HTML = await readFile(new URL("../index.html", import.meta.url), "utf8");
@@ -34,6 +37,11 @@ class BridgeActionsTest {
    * The booking, which only the bridge shares and which runs in this site's own window.
    */
   static BOOKING = "book_departure";
+
+  /**
+   * The cancel of a booking made from a chat, which also runs in this site's own window.
+   */
+  static CANCEL = "cancel_tour_booking";
 
   /**
    * List the bridge's actions by name.
@@ -105,7 +113,7 @@ class BridgeActionsTest {
   }
 
   /**
-   * The bridge shares three reads and the booking. Each read is for the callers it lists,
+   * The bridge shares three reads, the booking and its cancel. Each read is for the callers it lists,
    * each an exact origin other than this site's or "*", and the page registers an action
    * of the same name that the manifest lets agents call.
    */
@@ -113,9 +121,9 @@ class BridgeActionsTest {
     const manifest = JSON.parse(await readFile(new URL("../agent-manifest.json", import.meta.url), "utf8"));
     const page = await BridgeActionsTest.page();
     const shared = await BridgeActionsTest.shared();
-    assert.deepEqual([...shared.keys()], ["get_tours_state", "get_good_to_know", "find_departures", BridgeActionsTest.BOOKING]);
+    assert.deepEqual([...shared.keys()], ["get_tours_state", "get_good_to_know", "find_departures", BridgeActionsTest.BOOKING, BridgeActionsTest.CANCEL]);
     for (const [name, definition] of shared) {
-      if (name === BridgeActionsTest.BOOKING) {
+      if (name === BridgeActionsTest.BOOKING || name === BridgeActionsTest.CANCEL) {
         continue;
       }
       assert.equal(definition.effect, "read", `${name} is not a read.`);
@@ -140,7 +148,7 @@ class BridgeActionsTest {
   static async testSharedReadsTakeThePageInput() {
     const page = await BridgeActionsTest.page();
     for (const [name, definition] of await BridgeActionsTest.shared()) {
-      if (name === BridgeActionsTest.BOOKING) {
+      if (name === BridgeActionsTest.BOOKING || name === BridgeActionsTest.CANCEL) {
         continue;
       }
       assert.deepEqual(definition.inputSchema, page.get(name).inputSchema, `${name} takes other input than the page's.`);
@@ -225,8 +233,9 @@ class BridgeActionsTest {
   }
 
   /**
-   * What the booking returns to the calling assistant has the code and the trip, and
-   * leaves out the visitor's name, email and phone.
+   * What the booking returns to the calling assistant has the trip, and leaves out the
+   * visitor's name, email and phone. The code is only in sly_data, which the runtime
+   * takes out before any model sees the result.
    */
   static testBookingKeepsDetailsInTheWindow() {
     const trip = TripBook.copyTrip({
@@ -246,11 +255,69 @@ class BridgeActionsTest {
     });
     assert.ok(result.reservation, JSON.stringify(result.errors));
     const described = BookingWindow.describe(result.reservation);
-    assert.deepEqual(Object.keys(described), ["ok", "code", "status", "trips", "total", "cancelBy", "note"]);
-    assert.equal(described.code, result.reservation.code);
+    assert.deepEqual(Object.keys(described), ["ok", "status", "trips", "total", "cancelBy", "note", "sly_data"]);
+    assert.deepEqual(described.sly_data, {tour_code: result.reservation.code});
     assert.equal(described.total, "$79.00");
+    const {sly_data: kept, ...visible} = described;
+    assert.ok(!JSON.stringify(visible).includes(kept.tour_code), "The code is in the part the model reads.");
     const text = JSON.stringify(described);
     for (const detail of ["Ada", "Lovelace", "ada@example.com", "555 0100 200"]) {
+      assert.ok(!text.includes(detail), `${detail} went back to the chat.`);
+    }
+  }
+
+  /**
+   * The shared cancel is for the guesthouse, is confirmed in this site's window, takes no
+   * input, and only reads the private booking code.
+   */
+  static async testCancelIsForTheGuesthouse() {
+    const manifest = JSON.parse(await readFile(new URL("../agent-manifest.json", import.meta.url), "utf8"));
+    const cancel = (await BridgeActionsTest.shared()).get(BridgeActionsTest.CANCEL);
+    assert.equal(cancel.effect, "irreversible");
+    assert.equal(cancel.availability, "bridge");
+    assert.equal(cancel.confirmsInWindow, true, "The window's own form confirms the cancel.");
+    assert.deepEqual(cancel.callerOrigins, ["http://127.0.0.1:8080"]);
+    assert.deepEqual(cancel.inputSchema.properties, {}, "The cancel takes no input: the code comes privately.");
+    assert.deepEqual(cancel.slyData, {reads: ["tour_code"]});
+    assert.ok(cancel.description.includes("never ask for it"), "The description says not to ask for the code.");
+    assert.ok(manifest.actions.agentTools.includes(BridgeActionsTest.CANCEL), "The cancel is not in actions.agentTools, so partner agents never get it.");
+  }
+
+  /**
+   * With no private code from the chat, the cancel refuses at once, before any window.
+   */
+  static testCancelWithoutACodeRefuses() {
+    const result = CancelWindow.cancel({}, {callerOrigin: "http://127.0.0.1:8080", slyData: {}});
+    assert.equal(result.ok, false);
+    assert.ok(/nothing to cancel/.test(result.reason), result.reason);
+    assert.ok(!Object.hasOwn(result, "sly_data"), "A refusal leaves the chat's private context alone.");
+  }
+
+  /**
+   * What the cancel returns has the cancelled trip, but neither the code nor the visitor's
+   * details.
+   */
+  static testCancelReturnsNoCode() {
+    const trip = TripBook.copyTrip({
+      tourId: "seal-rocks",
+      date: "2026-11-13",
+      time: "10:00",
+      adults: 2,
+      children: 0,
+      under4s: 0,
+    });
+    const reserved = new TripBook().reserve([trip], {
+      firstName: "Ada",
+      lastName: "Lovelace",
+      email: "ada@example.com",
+      phone: "555 0100 200",
+      notes: "",
+    });
+    reserved.reservation.status = "cancelled";
+    const described = CancelWindow.describe(reserved.reservation);
+    assert.deepEqual(Object.keys(described), ["ok", "status", "trips", "note"]);
+    const text = JSON.stringify(described);
+    for (const detail of [reserved.reservation.code, "Ada", "Lovelace", "ada@example.com", "555 0100 200"]) {
       assert.ok(!text.includes(detail), `${detail} went back to the chat.`);
     }
   }
@@ -264,3 +331,6 @@ test("find_departures gives what the page gives", BridgeActionsTest.testDepartur
 test("the shared booking is for the guesthouse and confirmed in this site's window", BridgeActionsTest.testBookingIsForTheGuesthouse);
 test("the shared booking refuses a trip the site would refuse, before any window opens", BridgeActionsTest.testBookingRefusesBeforeAWindow);
 test("the shared booking keeps the visitor's name, email and phone in the window", BridgeActionsTest.testBookingKeepsDetailsInTheWindow);
+test("the shared cancel is for the guesthouse, takes no input and reads only the private code", BridgeActionsTest.testCancelIsForTheGuesthouse);
+test("the shared cancel refuses at once when the chat kept no code", BridgeActionsTest.testCancelWithoutACodeRefuses);
+test("the shared cancel returns no code or details", BridgeActionsTest.testCancelReturnsNoCode);

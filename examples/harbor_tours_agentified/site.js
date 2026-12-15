@@ -60,10 +60,7 @@ export class AssistantMount {
       booted.engine.onConsent = AssistantMount.consent;
       // The chat grows with the page, so the page scrolls to show new messages.
       ChatFollow.start(document.querySelector("#agent-app"));
-      // Without a key the chat cannot answer yet. This is the same test as the
-      // runtime's "API key required" badge in runtime/ui.js.
-      const needsKey = !booted.engine.mockLLM
-        && (!booted.engine.byokKey || booted.engine.byokKey === "demo");
+      const needsKey = AssistantMount.needsKey(booted.engine);
       status.textContent = needsKey
         ? "Assistant needs your AI provider key. Add it in AI model settings below."
         : "Assistant connected to this page.";
@@ -77,6 +74,19 @@ export class AssistantMount {
       console.error("Assistant startup failed", error);
       return null;
     }
+  }
+
+  /**
+   * Tell whether the chat needs the visitor's key before it can answer. This is the same
+   * test as the runtime's "API key required" badge in runtime/ui.js.
+   *
+   * :param engine: The runtime's engine.
+   * :return: True when the site uses a real model, does not pay for it, and has no key.
+   */
+  static needsKey(engine) {
+    return !engine.mockLLM
+      && !engine.publisherFundedLLM
+      && (!engine.byokKey || engine.byokKey === "demo");
   }
 
   /**

@@ -94,7 +94,7 @@ The site owner registers nothing. Things to know:
   repo, send it. Older sites don't, so update an older site's runtime to get it.
 - **Your organization must allow it.** Some Anthropic organizations refuse browser calls.
   The chat then shows
-  `LLM HTTP 401: ... CORS requests are not allowed for this Organization because of its settings`.
+  `The AI provider at api.anthropic.com did not accept the key (HTTP 401). ... It said: "CORS requests are not allowed for this Organization because of its settings."`
   The same key still works from a server. If you see this, ask Anthropic support, or use
   OpenRouter or LiteLLM instead.
 - **No model check.** The browser can't read this endpoint's model list, so type an exact

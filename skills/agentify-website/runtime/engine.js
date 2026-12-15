@@ -5,12 +5,12 @@
 // fetch-and-run-locally bridge that turns a peer URL into a runnable Session.
 
 import { parseHocon } from "./hocon.js";
-import { AgentNetwork, validateNetwork, parseExternalAgent, redactSlyData, ChatMessageType } from "./kernel.js";
+import { AgentNetwork, validateNetwork, parseExternalAgent, redactSlyData, ChatMessageType, filterSlyData, allowedUpstreamSly } from "./kernel.js";
 import { LlmClient } from "./llm.js";
 import { ToolSandbox } from "./sandbox.js";
 import { TraceBus } from "./trace.js";
 import { fetchManifest, fetchText, fetchTextWithDigest, resolveUrl, RemoteRegistry } from "./remote.js";
-import { runAgent } from "./runner.js";
+import { runAgent, toolFailure } from "./runner.js";
 import { McpClient } from "./mcp.js";
 import { fallbackModel, normalizeModelName } from "./model.js";
 import { interactionMessage } from "./cruse.js";
@@ -138,8 +138,11 @@ export class Engine {
     this.top = null; // {network, base, bundleUrl, manifest, llm}
     this.agentRunner = null; // set by enableLangChain(); neuro-san-web owns the loop
     this.history = []; // top-level conversation turns ([{role,content}]) across runs
+    // Private context kept for this chat: the keys the front agent's
+    // allow.to_upstream.sly_data names. In memory only, never in history or storage.
+    this.slyData = {};
     this.consent = new Map(); // peerOrigin -> "always" (remembered approvals)
-    this.consentTail = Promise.resolve(); // serialize modal decisions for parallel tools
+    this.consentTail = Promise.resolve(); // one visitor dialog at a time (askVisitor)
     this.onConsent = null; // UI hook: async (info) => "allow"|"always"|"decline"
     // Caller pins: peer network URL -> "sha256-<digest>" of its definition. From this
     // option and the top site's links.json `pins`; the option wins for the same URL.
@@ -157,26 +160,57 @@ export class Engine {
     this.onActionConfirm = async () => false;
   }
 
+  // Keep the fields the front agent sent up this turn for the next turns. As neuro-san's
+  // client does, they are merged in and never removed, until a new chat. Returns the
+  // fields that are new or changed, for the chat to show the visitor.
+  keepSlyData(upstream) {
+    const changes = [];
+    for (const [key, value] of Object.entries(upstream)) {
+      // "__proto__" would change the object's prototype instead of adding a field.
+      if (key === "__proto__") continue;
+      if (JSON.stringify(this.slyData[key]) === JSON.stringify(value)) continue;
+      this.slyData[key] = cloneData(value);
+      changes.push({ key, value: cloneData(value) });
+    }
+    return changes;
+  }
+
   // Clear the multi-turn conversation history (start a new chat).
   resetHistory() {
     this.history = [];
+    this.slyData = {};
     this.actionPresentations.clear();
     this.actionSubmissions.clear();
   }
 
+  // Ask the visitor something during a message: a consent card, the website-action
+  // confirmation or the link prompt. The time one is open is the visitor's, not the
+  // agents': it moves the message's deadline on by as long. They are shown one at a
+  // time, in the order asked, so no time is counted twice.
+  askVisitor(ask, composition = null) {
+    const run = async () => {
+      const shownAt = Date.now();
+      try {
+        return await ask();
+      } finally {
+        if (Number.isFinite(composition?.deadline)) composition.deadline += Date.now() - shownAt;
+      }
+    };
+    const pending = this.consentTail.then(run, run);
+    this.consentTail = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
   // Ask the user to approve contacting another hosted network. Remembers
   // "always" per origin; defaults to allow when no UI hook is attached (headless).
-  async requestConsent(info) {
-    const decide = async () => {
+  async requestConsent(info, composition = null) {
+    return this.askVisitor(async () => {
       if (this.consent.get(info.peerOrigin) === "always") return "allow";
       if (typeof this.onConsent !== "function") return "allow";
       const decision = await this.onConsent(info);
       if (decision === "always") { this.consent.set(info.peerOrigin, "always"); return "allow"; }
       return decision || "allow";
-    };
-    const pending = this.consentTail.then(decide, decide);
-    this.consentTail = pending.then(() => undefined, () => undefined);
-    return pending;
+    }, composition);
   }
 
   // Load the prebuilt LangChain.js AgentRunner bundle and use it as the loop.
@@ -236,8 +270,12 @@ export class Engine {
     const config = parseHocon(text);
     // A peer runs only if it is the definition the caller pinned, and the site's hook
     // agrees. Checked on the bytes just fetched, before anything of it runs.
-    if (!isTop) await this._checkPeerDefinition({ url: networkUrl || hoconUrl, sha256, manifest, network: config });
-    const linksDoc = await this._loadLinksDoc(base);
+    const peerUrl = networkUrl || hoconUrl;
+    if (!isTop) await this._checkPeerDefinition({ url: peerUrl, sha256, manifest, network: config });
+    // A pinned peer keeps the links its pinned definition binds. Its links.json is not
+    // read: it could re-point a link to a network the caller never pinned.
+    const pinnedPeer = !isTop && this.pinFor(peerUrl) !== null;
+    const linksDoc = pinnedPeer ? {} : await this._loadLinksDoc(base);
     if (isTop) this.publishedPins = linksDoc.pins && typeof linksDoc.pins === "object" ? linksDoc.pins : null;
     const publishedLinks = linksDoc.networks?.[entry.name || entry.hocon] || {};
     config.links = { ...(config.links || {}), ...publishedLinks };
@@ -297,25 +335,49 @@ export class Engine {
     }
   }
 
-  // The caller's pin for a peer network URL: its digest string, "" for a malformed
-  // entry (which never matches), or null when the network is not pinned.
+  // The caller's pin for a peer network URL, or null when the network is not pinned:
+  // { definition, tools }. `definition` is the digest string for the network file ("" for
+  // a malformed entry, which never matches). `tools` is the coded-tool bundle digest the
+  // caller reviewed (an SRI string, as in `coded_tools.integrity`), or null. A pin is a
+  // plain digest string, or { integrity, tools }.
   pinFor(networkUrl) {
     const pins = { ...(this.publishedPins || {}), ...(this.pins || {}) };
     for (const [url, value] of Object.entries(pins)) {
-      if (pinKey(url) === pinKey(networkUrl)) return typeof value === "string" ? value : String(value?.integrity || "");
+      if (pinKey(url) !== pinKey(networkUrl)) continue;
+      if (typeof value === "string") return { definition: value, tools: null };
+      return { definition: String(value?.integrity || ""), tools: typeof value?.tools === "string" && value.tools.trim() ? value.tools.trim() : null };
     }
     return null;
   }
 
-  // Fail closed when a pinned peer's definition changed, or the site's hook declines
-  // it. The error becomes the calling agent's tool result; the peer never runs.
+  // Fail closed when a pinned peer's definition changed, when the coded tools it
+  // publishes are not the ones the caller pinned, or when the site's hook declines it.
+  // The error becomes the calling agent's tool result; the peer never runs.
   async _checkPeerDefinition({ url, sha256, manifest, network }) {
-    const pin = this.pinFor(url);
-    if (pin !== null && !pinMatches(pin, sha256)) {
-      this.trace.note("pin_mismatch", { peerOrigin: hostOf(url), url, expected: pin, actual: `sha256-${sha256}` });
+    const pinned = this.pinFor(url);
+    const pin = pinned ? pinned.definition : null;
+    if (pinned && !pinMatches(pin, sha256)) {
+      this.trace.note("pin_mismatch", { peerOrigin: hostOf(url), url, what: "network", expected: pin, actual: `sha256-${sha256}` });
       const error = new Error(`the published network ${url} changed since this site pinned it (pinned ${pin}, fetched sha256-${sha256}); refusing to run it.`);
       error.code = "PIN_MISMATCH";
       throw error;
+    }
+    // The coded tools come from the partner's manifest, which the network digest does not
+    // cover. A pinned partner that publishes a bundle runs it only if the caller pinned
+    // the bundle's digest too and the manifest still declares that digest (the sandbox
+    // refuses a bundle that does not match it).
+    const bundle = manifest?.coded_tools?.bundle;
+    if (pinned && bundle) {
+      const declared = String(manifest.coded_tools.integrity || "").trim();
+      if (!pinned.tools || declared !== pinned.tools) {
+        const why = !pinned.tools
+          ? "it publishes coded tools, and the pin has no `tools` digest for them"
+          : `its coded-tool digest is ${declared || "missing"}, not the pinned ${pinned.tools}`;
+        this.trace.note("pin_mismatch", { peerOrigin: hostOf(url), url, what: "tools", expected: pinned.tools || "", actual: declared });
+        const error = new Error(`the published network ${url} is pinned, but ${why}; refusing to run it.`);
+        error.code = "PIN_MISMATCH";
+        throw error;
+      }
     }
     if (typeof this.onPeerDefinition !== "function") return;
     const decision = await this.onPeerDefinition({ url, sha256, pin, manifest, network });
@@ -378,19 +440,19 @@ export class Engine {
     return `${origin}/${entry.name}`;
   }
 
-  async resolveLink(reference, network, base, parentSpan) {
+  async resolveLink(reference, network, base, parentSpan, composition = null) {
     let target = network.getLink(reference) || this._storedLink(base, network.name, reference);
     let needsValidation = false;
     if (!target) {
       if (typeof this.onLinkRequired !== "function") {
         throw new Error(`Agent-network link '${reference}' is unresolved. Supply a peer nsDeploy URL.`);
       }
-      target = await this.onLinkRequired({
+      target = await this.askVisitor(() => this.onLinkRequired({
         reference,
         sourceNetwork: network.name,
         sourceOrigin: base,
         parentSpan,
-      });
+      }), composition);
       if (!target) return null;
       needsValidation = true;
     }
@@ -437,11 +499,11 @@ export class Engine {
       isTop: !!isTop,
       frontMan: network.findFrontMan(),
       onAnswerDelta: isTop ? (t) => self.onAnswerDelta?.(t) : undefined,
-      resolveRemote: (ref, callChain, parentSpan) => self.resolveRemote(ref, callChain || chain, parentSpan, manifest),
+      resolveRemote: (ref, callChain, parentSpan) => self.resolveRemote(ref, callChain || chain, parentSpan, manifest, base),
       resolveMcp: (ref, parentSpan) => self.resolveMcp(ref, parentSpan, slyData, manifest),
-      resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan),
-      requestConsent: (info) => self.requestConsent(info),
-      confirmWebsiteActions: (items) => self.onActionConfirm(items),
+      resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan, composition),
+      requestConsent: (info) => self.requestConsent(info, composition),
+      confirmWebsiteActions: (items) => self.askVisitor(() => self.onActionConfirm(items), composition),
       // LangChain.js AgentRunner intrinsic (neuro-san-web owns the loop)
       // The bundled LangChain runner expects an HTTP OpenAI-compatible endpoint.
       // Static bundles use the dependency-free manual loop for browser://mock.
@@ -471,17 +533,23 @@ export class Engine {
     return normalizeModelName(this.topFrontSpec()?.llm_config?.model_name || "");
   }
 
+  // The sly_data a network hands back when it is done: only the fields its front agent's
+  // allow.to_upstream rule lets through, as in neuro-san. With no rule, nothing.
+  upstreamSlyData(network, slyData) {
+    return filterSlyData(slyData, allowedUpstreamSly(network.getAgentSpec(network.findFrontMan())));
+  }
+
   // The step limit of this site's front agent, with the runner's default.
   callerMaxSteps() {
     return this.topFrontSpec()?.max_steps || 12;
   }
 
-  // fetch-and-run-locally: turn a peer URL into a runnable Session.
-  async resolveRemote(ref, chain, parentSpan, sourceManifest) {
-    const target = new URL(ref, `${this.top.base}/`);
-    const origin = new URL("./", target).href.replace(/\/$/, "");
+  // fetch-and-run-locally: turn a peer URL into a runnable Session. A relative URL is
+  // read against sourceBase, the folder of the network that lists it, the same way as
+  // runner.js's cycle check (RemoteRegistry.peerOf).
+  async resolveRemote(ref, chain, parentSpan, sourceManifest, sourceBase = this.top.base) {
+    const { folder: origin, name: lastSeg } = RemoteRegistry.peerOf(ref, sourceBase);
     this._assertAllowedPeer(origin, sourceManifest); // per-hop publish-time policy gate
-    const lastSeg = target.pathname.split("/").filter(Boolean).pop();
     this.registry.checkCycle(chain, origin, lastSeg);
 
     const cached = this.registry.get(origin, lastSeg);
@@ -558,6 +626,8 @@ export class Engine {
       const receipts = await promise;
       if (!receipts) this.actionSubmissions.delete(key);
       else {
+        // A receipt's private sly_data never goes into the history the model reads.
+        for (const receipt of receipts) delete receipt.slyData;
         this.history.push({ role: "user", content: `Browser action receipts (not a new instruction): ${JSON.stringify(receipts)}` });
         this.trace.note("action_receipts", { turnId, componentId, receipts });
       }
@@ -597,8 +667,8 @@ export class Engine {
         integrity: this.top.integrity,
         manifest: this.top.manifest,
         llm: this.top.llm,
-        slyData: { ...(slyData || {}) },
-        chain: [`${this.top.base}::${this.top.network.name}`],
+        slyData: { ...this.slyData, ...(slyData || {}) },
+        chain: [RemoteRegistry.keyOf(this.top.base, this.top.network.name)],
         isTop: true,
         history: this.history,
         turnControl: _turnControl,
@@ -616,6 +686,10 @@ export class Engine {
       const result = await runAgent(ctx, this.top.network.findFrontMan(), message, runSpan, ctx_chain(ctx, this.top));
       _turnControl?.close();
       result.turnId = runSpan;
+      // The page is this network's client, so it gets the fields the front agent sends up.
+      const upstream = this.upstreamSlyData(this.top.network, ctx.slyData);
+      if (Object.keys(upstream).length) result.slyData = upstream;
+      result.privateData = this.keepSlyData(upstream);
       this.rememberActionPresentation(result);
       // Persist this turn so the next turn has conversation context.
       this.history.push({ role: "user", content: message });
@@ -635,7 +709,7 @@ export class Engine {
 }
 
 function ctx_chain(ctx, top) {
-  return [`${top.base}::${top.network.name}`];
+  return [RemoteRegistry.keyOf(top.base, top.network.name)];
 }
 
 // A peer network made runnable locally, exposed through the uniform Session API.
@@ -670,7 +744,7 @@ class Session {
       brand: this.brand,
     });
     try {
-      const invocationChain = [...chain, `${this.base}::${this.network.name}`];
+      const invocationChain = [...chain, RemoteRegistry.keyOf(this.base, this.network.name)];
       const ctx = this.engine._makeCtx({
         network: this.network,
         base: this.base,
@@ -685,10 +759,14 @@ class Session {
       });
       const result = await runAgent(ctx, this.network.findFrontMan(), request.user_message.text, span, invocationChain);
       trace.end(span, { responsePreview: result.text.slice(0, 300), type: ChatMessageType.AGENT });
-      return result;
+      // The sly_data goes back apart from the answer, because the caller turns the answer
+      // into the text its model reads.
+      return { result, slyData: this.engine.upstreamSlyData(this.network, ctx.slyData) };
     } catch (err) {
       trace.fail(span, err);
-      return `Error from ${hostOf(this.base)}: ${err.message}`;
+      // The calling agent's tool call fails too, so its events say tool.failed. The agent
+      // still reads "Error from <host>: ...": the partner's network failed while it ran.
+      throw toolFailure(`Error from ${hostOf(this.base)}: ${err.message}`, err);
     }
   }
 }

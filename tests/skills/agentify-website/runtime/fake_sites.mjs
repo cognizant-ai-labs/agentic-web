@@ -71,6 +71,8 @@ export class FakeSites {
     this.files.set(`${FakeSites.PARTNER}/partner_net.network.json`, partnerNetwork);
     // One entry per chat request, with the agent and the model it asked for.
     this.requests = [];
+    // The raw body of each chat request, so a test can check what a model was sent.
+    this.chatBodies = [];
     // URLs that neither site serves. A test expects none.
     this.unexpected = [];
     this.savedFetch = null;
@@ -192,6 +194,7 @@ export class FakeSites {
    * :return: A streamed reply: the next scripted tool call, or an answer.
    */
   chat(init) {
+    this.chatBodies.push(init.body);
     const body = JSON.parse(init.body);
     const match = /^Agent (\w+)\./.exec(String(body.messages[0].content));
     const agent = match ? match[1] : "unknown";

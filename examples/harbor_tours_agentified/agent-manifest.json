@@ -82,7 +82,8 @@
       "reserve_basket",
       "look_up_reservation",
       "cancel_reservation",
-      "book_departure"
+      "book_departure",
+      "cancel_tour_booking"
     ]
   }
 }

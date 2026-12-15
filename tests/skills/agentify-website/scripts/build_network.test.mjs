@@ -65,6 +65,11 @@ class BuildNetworkTest {
   ];
 
   /**
+   * The fixture's front agent's tools: the read action's toolbox agent and the partner.
+   */
+  static FRONT_TOOLS = "\"tools\": [\"website_get_desk_state\", \"https://tours.example/harbor_tours\"]";
+
+  /**
    * Copy the fixture site to a new temp folder.
    *
    * :return: The temp folder.
@@ -327,9 +332,10 @@ class BuildNetworkTest {
       const manifest = await BuildNetworkTest.readManifest(folder);
       delete manifest.actions;
       await BuildNetworkTest.writeManifest(folder, manifest);
-      // Without actions there are no website_* tools to name.
+      // Without actions there are no website_* tools to name or list.
       await BuildNetworkTest.editHocon(folder, "- Call website_get_desk_state for opening hours and the page's links.\n", "");
       await BuildNetworkTest.editHocon(folder, "give its link from website_get_desk_state", "say where to look instead");
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\"]", "");
       const built = BuildNetworkTest.build(folder, []);
       assert.equal(built.code, 0, built.out);
       // With no read action to give the partner's link, the partner rule has to change,
@@ -390,7 +396,7 @@ class BuildNetworkTest {
   static async testRelativePartnerIsAnError() {
     const folder = await BuildNetworkTest.copyFixture();
     try {
-      await BuildNetworkTest.editHocon(folder, "\"tools\": [\"https://tours.example/harbor_tours\"]", "\"tools\": [\"/harbor_tours\"]");
+      await BuildNetworkTest.editHocon(folder, BuildNetworkTest.FRONT_TOOLS, "\"tools\": [\"website_get_desk_state\", \"/harbor_tours\"]");
       const built = BuildNetworkTest.build(folder, []);
       assert.equal(built.code, 1);
       assert.deepEqual(BuildNetworkTest.findings(built.out), [
@@ -415,7 +421,7 @@ class BuildNetworkTest {
     for (const url of urls) {
       const folder = await BuildNetworkTest.copyFixture();
       try {
-        await BuildNetworkTest.editHocon(folder, "\"tools\": [\"https://tours.example/harbor_tours\"]", `"tools": ["${url}"]`);
+        await BuildNetworkTest.editHocon(folder, BuildNetworkTest.FRONT_TOOLS, `"tools": ["website_get_desk_state", "${url}"]`);
         const built = BuildNetworkTest.build(folder, []);
         assert.equal(built.code, 1, url);
         assert.deepEqual(BuildNetworkTest.findings(built.out), [
@@ -497,8 +503,8 @@ class BuildNetworkTest {
     try {
       await BuildNetworkTest.editHocon(
         folder,
-        "\"tools\": [\"https://tours.example/harbor_tours\"]",
-        "\"tools\": [\"https://tours.example/harbor_tours\", \"https://tools.example/mcp\", {\"url\": \"https://desk.example/mcp\"}]",
+        BuildNetworkTest.FRONT_TOOLS,
+        "\"tools\": [\"website_get_desk_state\", \"https://tours.example/harbor_tours\", \"https://tools.example/mcp\", {\"url\": \"https://desk.example/mcp\"}]",
       );
       const built = BuildNetworkTest.build(folder, []);
       assert.equal(built.code, 1);
@@ -506,7 +512,7 @@ class BuildNetworkTest {
         "ERROR: seaside_assistant: https://tools.example/mcp is not allowed. Add \"https://tools.example\" to allowed_peers in the manifest: the runtime refuses every other origin.",
         "ERROR: seaside_assistant: https://desk.example/mcp is not allowed. Add \"https://desk.example\" to allowed_peers in the manifest: the runtime refuses every other origin.",
       ]);
-      assert.ok(built.out.includes("tools: [https://tours.example/harbor_tours, https://tools.example/mcp, https://desk.example/mcp]"), built.out);
+      assert.ok(built.out.includes("tools: [website_get_desk_state, https://tours.example/harbor_tours, https://tools.example/mcp, https://desk.example/mcp]"), built.out);
       const manifest = await BuildNetworkTest.readManifest(folder);
       manifest.allowed_peers = [
         "https://tours.example",
@@ -599,7 +605,7 @@ class BuildNetworkTest {
   static async testPartnerRulesWithoutPartner() {
     const folder = await BuildNetworkTest.copyFixture();
     try {
-      await BuildNetworkTest.editHocon(folder, "\"tools\": [\"https://tours.example/harbor_tours\"]", "\"tools\": []");
+      await BuildNetworkTest.editHocon(folder, BuildNetworkTest.FRONT_TOOLS, "\"tools\": [\"website_get_desk_state\"]");
       const built = BuildNetworkTest.build(folder, []);
       assert.equal(built.code, 0, built.out);
       assert.deepEqual(BuildNetworkTest.findings(built.out), [
@@ -735,7 +741,7 @@ class BuildNetworkTest {
   static async testDoubledPartnerIsAnError() {
     const folder = await BuildNetworkTest.copyFixture();
     try {
-      await BuildNetworkTest.editHocon(folder, `"tools": ["${BuildNetworkTest.PARTNER}"]`, `"tools": ["${BuildNetworkTest.PARTNER}", "${BuildNetworkTest.PARTNER}"]`);
+      await BuildNetworkTest.editHocon(folder, BuildNetworkTest.FRONT_TOOLS, `"tools": ["website_get_desk_state", "${BuildNetworkTest.PARTNER}", "${BuildNetworkTest.PARTNER}"]`);
       const built = BuildNetworkTest.build(folder, []);
       assert.equal(built.code, 1, built.out);
       assert.deepEqual(BuildNetworkTest.findings(built.out), [
@@ -752,13 +758,13 @@ class BuildNetworkTest {
    */
   static async testPartnerNamedLikeOwnAgentIsAnError() {
     const orders = [
-      `"tools": ["${BuildNetworkTest.PARTNER}", "harbor_tours"]`,
-      `"tools": ["harbor_tours", "${BuildNetworkTest.PARTNER}"]`,
+      `"tools": ["website_get_desk_state", "${BuildNetworkTest.PARTNER}", "harbor_tours"]`,
+      `"tools": ["website_get_desk_state", "harbor_tours", "${BuildNetworkTest.PARTNER}"]`,
     ];
     for (const tools of orders) {
       const folder = await BuildNetworkTest.copyFixture();
       try {
-        await BuildNetworkTest.editHocon(folder, `"tools": ["${BuildNetworkTest.PARTNER}"]`, `${tools}\n        },\n        {\n            "name": "harbor_tours",\n            "function": {\n                "description": "Answers questions about the desk's own boat list."\n            },\n            "instructions": """\nYou list the desk's own boats.\n{grounding_rules}\n""",\n            "tools": []`);
+        await BuildNetworkTest.editHocon(folder, BuildNetworkTest.FRONT_TOOLS, `${tools}\n        },\n        {\n            "name": "harbor_tours",\n            "function": {\n                "description": "Answers questions about the desk's own boat list."\n            },\n            "instructions": """\nYou list the desk's own boats.\n{grounding_rules}\n""",\n            "tools": []`);
         const built = BuildNetworkTest.build(folder, []);
         assert.equal(built.code, 1, built.out);
         const expected = `ERROR: seaside_assistant: partner ${BuildNetworkTest.PARTNER} becomes the tool harbor_tours, which the tool harbor_tours already uses, so the model can call only one of them. Rename this site's own tool, or drop the partner.`;
@@ -777,7 +783,7 @@ class BuildNetworkTest {
     const folder = await BuildNetworkTest.copyFixture();
     try {
       const other = "https://other.example/harbor_tours";
-      await BuildNetworkTest.editHocon(folder, `"tools": ["${BuildNetworkTest.PARTNER}"]`, `"tools": ["${BuildNetworkTest.PARTNER}", "${other}"]`);
+      await BuildNetworkTest.editHocon(folder, BuildNetworkTest.FRONT_TOOLS, `"tools": ["website_get_desk_state", "${BuildNetworkTest.PARTNER}", "${other}"]`);
       await BuildNetworkTest.editHocon(folder, `"${BuildNetworkTest.PARTNER}": "Harbor Tours"`, `"${BuildNetworkTest.PARTNER}": "Harbor Tours",\n        "${other}": "Other Tours"`);
       const manifest = await BuildNetworkTest.readManifest(folder);
       manifest.allowed_peers.push("https://other.example");
@@ -874,13 +880,288 @@ class BuildNetworkTest {
     const folder = await BuildNetworkTest.copyFixture();
     try {
       await BuildNetworkTest.editHocon(folder, "- Call website_get_desk_state for opening hours and the page's links.\n", "- Each website_* tool's description says when to call it and what to call before it.\n");
-      // A second tool that no instructions name at all.
+      // A second tool that no instructions name at all, listed by name.
       const manifest = await BuildNetworkTest.readManifest(folder);
       manifest.actions.agentTools.push("find_moorings");
       await BuildNetworkTest.writeManifest(folder, manifest);
+      await BuildNetworkTest.setTools(folder, "[\"website_get_desk_state\", \"website_find_moorings\", \"https://tours.example/harbor_tours\"]", "");
       const built = BuildNetworkTest.build(folder, []);
       assert.equal(built.code, 0, built.out);
       assert.deepEqual(BuildNetworkTest.findings(built.out), []);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * The front agent's tools, at the end of the fixture's tools list. setTools replaces them.
+   */
+  static TOOLS_END = `${BuildNetworkTest.FRONT_TOOLS}\n        }\n    ]`;
+
+  /**
+   * A toolbox agent for the fixture's read action, written in full, as the build adds it.
+   */
+  static DESK_AGENT = ",\n        {\n            \"name\": \"website_get_desk_state\",\n            \"toolbox\": \"website_get_desk_state\"\n        }";
+
+  /**
+   * A subagent that lists the read action's toolbox agent.
+   */
+  static HOURS_AGENT = [
+    ",\n        {",
+    "\n            \"name\": \"hours_agent\",",
+    "\n            \"function\": {",
+    "\n                \"description\": \"Answers opening-hours questions.\",",
+    "\n                \"parameters\": {",
+    "\n                    \"type\": \"object\",",
+    "\n                    \"properties\": {",
+    "\n                        \"request\": {",
+    "\n                            \"type\": \"string\",",
+    "\n                            \"description\": \"The request in plain language.\"",
+    "\n                        }",
+    "\n                    },",
+    "\n                    \"required\": [\"request\"]",
+    "\n                }",
+    "\n            },",
+    "\n            \"instructions\": \"\"\"",
+    "\nYou answer opening-hours questions for {site_name}.",
+    "\n{grounding_rules}",
+    "\nHow to work:",
+    "\n- Call website_get_desk_state for opening hours.",
+    "\n\"\"\",",
+    "\n            \"tools\": [\"website_get_desk_state\"]",
+    "\n        }",
+  ].join("");
+
+  /**
+   * Replace the end of the fixture's tools list.
+   *
+   * :param folder: The site copy.
+   * :param frontTools: The front agent's new tools list, as HOCON text.
+   * :param entries: The HOCON text to add after the front agent, starting with a comma.
+   */
+  static async setTools(folder, frontTools, entries) {
+    await BuildNetworkTest.editHocon(folder, BuildNetworkTest.TOOLS_END, `"tools": ${frontTools}\n        }${entries}\n    ]`);
+  }
+
+  /**
+   * Read the built network file of a site copy.
+   *
+   * :param folder: The site copy.
+   * :return: The parsed network JSON.
+   */
+  static async readBuiltNetwork(folder) {
+    return JSON.parse(await readFile(path.join(folder, "seaside_desk.network.json"), "utf8"));
+  }
+
+  /**
+   * List the toolbox agents in a built network file.
+   *
+   * :param network: The parsed network JSON.
+   * :return: The entries, in network order.
+   */
+  static toolboxAgents(network) {
+    const entries = [];
+    for (const entry of network.tools) {
+      if (typeof entry.toolbox === "string") {
+        entries.push(entry);
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * A front agent that lists the read action by name builds with no findings. The build
+   * adds its toolbox agent at the end of the network file, as neuro-san does, the report
+   * says so, and the runtime adds only render_cruse to every agent.
+   */
+  static async testListedNameBuilds() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\"]", "");
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 0, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), []);
+      assert.ok(built.out.includes("Agents: 1\nToolbox agents for website actions: 1, 1 of them added by this build for names agents list\n"), built.out);
+      assert.ok(built.out.includes("  - website_get_desk_state: toolbox agent for the website action get_desk_state (added)\n"), built.out);
+      assert.ok(built.out.includes("Added to every agent by the runtime: render_cruse\n"), built.out);
+      const network = await BuildNetworkTest.readBuiltNetwork(folder);
+      assert.deepEqual(network.tools.at(-1), {
+        name: "website_get_desk_state",
+        toolbox: "website_get_desk_state",
+      });
+      const checked = BuildNetworkTest.build(folder, ["--check"]);
+      assert.equal(checked.code, 0, checked.out);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A toolbox agent defined in the HOCON, with the toolbox tool's own name, builds with no
+   * findings. The build adds no second one for it.
+   */
+  static async testWrittenAgentBuilds() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\"]", BuildNetworkTest.DESK_AGENT);
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 0, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), []);
+      assert.ok(built.out.includes("  - website_get_desk_state: toolbox agent for the website action get_desk_state (written in the HOCON)\n"), built.out);
+      const network = await BuildNetworkTest.readBuiltNetwork(folder);
+      assert.equal(BuildNetworkTest.toolboxAgents(network).length, 1);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A front agent and a subagent can both list the same website action. The build adds
+   * one toolbox agent for both.
+   */
+  static async testSubagentSharesWebsiteTool() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\", \"hours_agent\"]", BuildNetworkTest.HOURS_AGENT);
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 0, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), []);
+      assert.ok(built.out.includes("Agents: 2\n"), built.out);
+      const network = await BuildNetworkTest.readBuiltNetwork(folder);
+      assert.equal(BuildNetworkTest.toolboxAgents(network).length, 1);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A website_* name whose action is not in agentTools gets no entry. That is an error,
+   * besides the runtime's own missing-tool error.
+   */
+  static async testWebsiteToolNotInAgentTools() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\", \"website_find_moorings\"]", "");
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 1, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "ERROR: Runtime validation: Agent 'seaside_assistant' references missing tool 'website_find_moorings'.",
+        "ERROR: seaside_assistant: website_find_moorings is in tools, but find_moorings is not in agent-manifest.json actions.agentTools, so the site's toolbox has no website_find_moorings.",
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A toolbox agent must have the same name as its toolbox tool. Then no agent lists the action's
+   * website_ name, and the instructions' website_ name is not in the agent's tools either.
+   */
+  static async testToolboxAgentName() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"desk_state\"]", ",\n        {\n            \"name\": \"desk_state\",\n            \"toolbox\": \"website_get_desk_state\"\n        }");
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 1, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "ERROR: desk_state: name this toolbox agent website_get_desk_state, like its toolbox tool, so the tool keeps its usual name.",
+        "ERROR: actions.agentTools lists get_desk_state, but no agent lists website_get_desk_state in its tools, so no agent can call it. List website_get_desk_state in the tools of each agent that uses it.",
+        "ERROR: seaside_assistant: instructions mention website_get_desk_state, but its tools do not list website_get_desk_state. An agent can call only the website tools it lists.",
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A toolbox agent whose toolbox tool is the bare action name is not a website action, and the
+   * error says how the site's toolbox names them.
+   */
+  static async testBareToolboxNameIsAnError() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\"]", ",\n        {\n            \"name\": \"website_get_desk_state\",\n            \"toolbox\": \"get_desk_state\"\n        }");
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 1, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "ERROR: website_get_desk_state: toolbox \"get_desk_state\" is not a website action. A static site's toolbox holds only its website actions, each called website_<action>.",
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A toolbox agent defined in the HOCON must name an action in the manifest's agentTools.
+   */
+  static async testToolboxAgentInAgentTools() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      const moorings = ",\n        {\n            \"name\": \"website_find_moorings\",\n            \"toolbox\": \"website_find_moorings\"\n        }";
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\", \"website_find_moorings\"]", moorings);
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 1, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "ERROR: website_find_moorings: toolbox \"website_find_moorings\" names find_moorings, which is not in manifest actions.agentTools.",
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A site lists actions in agentTools that no agent lists. Its agents would get no
+   * website tools, so the build fails and says what to add.
+   */
+  static async testAgentToolsNotListed() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\"]", "");
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 1, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "ERROR: actions.agentTools lists get_desk_state, but no agent lists website_get_desk_state in its tools, so no agent can call it. List website_get_desk_state in the tools of each agent that uses it.",
+        "ERROR: seaside_assistant: instructions mention website_get_desk_state, but its tools do not list website_get_desk_state. An agent can call only the website tools it lists.",
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A front agent whose instructions name the read action must list it. Here the front
+   * agent calls a partner, its partner rules name the read action, and only a subagent
+   * lists it.
+   */
+  static async testFrontNamesItsWebsiteTool() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"hours_agent\"]", BuildNetworkTest.HOURS_AGENT);
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 1, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "ERROR: seaside_assistant: instructions mention website_get_desk_state, but its tools do not list website_get_desk_state. An agent can call only the website tools it lists.",
+      ]);
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
+   * A front agent may list no website tools. Here it hands every question to a subagent
+   * that lists the read action, and its own instructions name no website tool.
+   */
+  static async testFrontWithoutWebsiteTools() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      await BuildNetworkTest.editHocon(folder, "- Call website_get_desk_state for opening hours and the page's links.\n- For boat trips, call harbor_tours.\n{partner_rules}\n", "- Ask hours_agent about opening hours and the page's links.\n");
+      await BuildNetworkTest.setTools(folder, "[\"hours_agent\"]", BuildNetworkTest.HOURS_AGENT);
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 0, built.out);
+      // The fixture's manifest still allows the partner this copy no longer calls.
+      assert.deepEqual(BuildNetworkTest.findings(built.out), [
+        "WARNING: Manifest: allowed_peers lists https://tours.example, but no agent calls a network or MCP server there.",
+      ]);
     } finally {
       await BuildNetworkTest.remove(folder);
     }
@@ -997,3 +1278,13 @@ test("a website tool that no instructions name builds with no warning", BuildNet
 test("the instruction budget is 5,000 characters", BuildNetworkTest.testInstructionBudget);
 test("a publisher-funded base_url used as byok_router is an error", BuildNetworkTest.testFundedRouterAsByokRouterIsAnError);
 test("a publisher-funded router with its own byok_router builds clean", BuildNetworkTest.testFundedRouterWithOwnByokRouter);
+test("a website action listed by name builds, and the build adds its toolbox agent", BuildNetworkTest.testListedNameBuilds);
+test("a toolbox agent written in full builds, and the build adds no second one", BuildNetworkTest.testWrittenAgentBuilds);
+test("a front agent and a subagent can list the same website action", BuildNetworkTest.testSubagentSharesWebsiteTool);
+test("a website_* name whose action is not in agentTools is an error", BuildNetworkTest.testWebsiteToolNotInAgentTools);
+test("a toolbox agent must have its toolbox tool's name", BuildNetworkTest.testToolboxAgentName);
+test("a toolbox agent for the bare action name is an error", BuildNetworkTest.testBareToolboxNameIsAnError);
+test("a toolbox agent must name an action in agentTools", BuildNetworkTest.testToolboxAgentInAgentTools);
+test("an action in agentTools that no agent lists fails and says what to add", BuildNetworkTest.testAgentToolsNotListed);
+test("a front agent whose instructions name the read action must list it", BuildNetworkTest.testFrontNamesItsWebsiteTool);
+test("a front agent may list no website tools", BuildNetworkTest.testFrontWithoutWebsiteTools);
