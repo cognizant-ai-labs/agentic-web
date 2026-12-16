@@ -59,8 +59,14 @@ class TestCdpPipe {
    * :return: The bytes, empty when nothing was written.
    */
   static drain(stream) {
-    const raw = stream.read();
-    return raw === null ? Buffer.alloc(0) : raw;
+    // Read until there is nothing left: on Node 26, read() gives one written chunk at a time.
+    const chunks = [];
+    let chunk = stream.read();
+    while (chunk !== null) {
+      chunks.push(chunk);
+      chunk = stream.read();
+    }
+    return Buffer.concat(chunks);
   }
 
   /**
