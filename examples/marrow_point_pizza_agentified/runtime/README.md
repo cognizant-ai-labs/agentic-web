@@ -126,7 +126,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   provider's raw reply. The trace keeps that reply, and `ui.js` shows it in the
   ⚙ Developer log (`provider-http-error.js`).
   A tool call streamed with no arguments goes back to the model with `"{}"`, not an
-  empty string, which a provider can reject as malformed JSON.
+  empty string, which a provider can reject as malformed JSON. The trace shows a stopped
+  model call by why it stopped, whatever error the client gave: as steered when the
+  visitor's new message stopped it, otherwise as failed with the reason, such as the
+  message's 90 seconds running out.
 - `model.js` adds `isPublishedModel`, the panel's model check. It ignores a `models/`
   prefix on the provider's list entries, as Google's list has.
 - `remote.js` adds `RemoteRegistry.peerOf`, which finds the network a partner address
@@ -135,12 +138,17 @@ Edited files. Each one has a line near its top saying that it was changed:
   such as `/other_network`, is read the way a browser reads a link on the site of the
   network that lists it, so in a partner network it points to the partner's site, not the
   visitor's. The name is decoded, so `my%20net` finds the network `my net`.
+  It fetches a site's `agent-manifest.json` and network files with `credentials: "omit"`,
+  so they go without cookies, as `engine.js` does for `links.json` and for the manifest it
+  reads to check a saved router.
 - `engine.js`, `ui.js` and `in-use-line.js` also support a publisher-funded router; see
   below.
 - `ui.js`, `cruse-render.js`, `discovered-actions.js`, `form-actions.js` and `sandbox.js`
   pass what they write as HTML, parse as HTML or load as a script through
   `trusted-types.js`, so the chat works under `require-trusted-types-for 'script'`. `ui.js`
   also escapes the provider links, the theme's logo address and the log's event names.
+- `mcp.js` does not follow a redirect from an MCP server. The peer policy is checked on
+  the server's listed URL only, so the call fails instead of reaching another origin.
 - `actions.js`, `action-transport.js`, `runner.js`, `engine.js` and `ui.js` carry
   private context for site actions; see "Private context" below.
   `ui.js` also no longer sends nsdeploy's demo `backend_token` with every message.
@@ -149,6 +157,13 @@ Edited files. Each one has a line near its top saying that it was changed:
 - `engine.js` and `runner.js` report a call to a partner network that fails while it runs
   as a failed tool call, so the turn's events say `tool.failed`, not `tool.completed`.
   The calling agent still reads `Error from <host>: ...` (`toolFailure`).
+- `engine.js` and `runner.js` hold every model call to the message's 90 seconds, on this
+  site and in a partner network (`DeadlineClock`). A call still running when they pass is
+  stopped, one that would start after them fails at once, and the message fails with the
+  reason. The clock stops while the visitor has a dialog open. An agent whose model calls
+  tools on every step until its steps run out fails, instead of giving an empty answer. The
+  LangChain runner (`?runner=langchain`) still gives the empty answer: its loop is in the
+  prebuilt `generated/agent-runner.bundle.js`.
 
 Private context. A value such as a booking code can go to the visitor without any model
 seeing it, as neuro-san's sly_data does. No model request ever holds sly_data.

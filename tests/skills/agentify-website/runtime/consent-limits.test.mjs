@@ -441,15 +441,17 @@ class ConsentLimitsTest {
   }
 
   /**
-   * The 90 seconds still hold for the agents' own time. When they pass during a model
-   * call, the partner call is skipped, and the visitor is not asked about it.
+   * The 90 seconds still hold for the agents' own time. A partner call that would start
+   * after them is skipped, and the visitor is not asked about it. deadline.test.mjs checks
+   * that a model call still running when they pass is stopped.
    */
   static async testAgentTimeStillCounts() {
     const sites = ConsentLimitsTest.sites([FakeSites.PARTNER_TOOL]);
     const clock = ConsentLimitsTest.clock();
     const chat = sites.chat.bind(sites);
     sites.chat = (init) => {
-      // The front agent's first model call takes 91 seconds.
+      // The clock moves on 91 seconds during the front agent's first model call. The
+      // runtime's deadline timer does not run here, so the call still answers.
       if (sites.requests.length === 0) {
         clock.skip(91_000);
       }

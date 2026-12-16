@@ -165,10 +165,12 @@ export class LlmClient {
       return result;
     } catch (err) {
       const friendlyError = ProviderError.friendly(err, this.baseUrl);
-      if (err?.name === "AbortError" && signal?.aborted) {
+      // Trace a stopped call by why its signal stopped it, whatever error the client gave:
+      // steering stops it with an AbortError, the message's deadline with a TimeoutError.
+      if (signal?.aborted && signal.reason?.name === "AbortError") {
         this.trace?.end(span, { status: "steered", interrupted: true });
       } else {
-        this.trace?.fail(span, friendlyError);
+        this.trace?.fail(span, signal?.aborted ? signal.reason : friendlyError);
       }
       throw friendlyError;
     }
