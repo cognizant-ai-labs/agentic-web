@@ -139,6 +139,14 @@ Edited files. Each one has a line near its top saying that it was changed:
   It fetches a site's `agent-manifest.json` and network files with `credentials: "omit"`,
   so they go without cookies, as `engine.js` does for `links.json` and for the manifest it
   reads to check a saved router.
+- `ui.js` gives each partner network its own card in the "Agents working for you" panel,
+  keyed by `RemoteRegistry.peerOf` as the engine keys the network. Two networks on one
+  host no longer share a card. A fetch or call lights the card of the network it is for,
+  and a model call inside a partner's run lights that partner's card. A card's details
+  show its own network's instructions and only what that network did, and an MCP
+  server's card lists only the calls to it. A link typed in the chat shows a stand-in
+  card for its host, unless the host has a card already. The engine's `link` note makes
+  it the card of the network the link reached, and a stand-in left when the run ends goes.
 - `engine.js`, `ui.js` and `in-use-line.js` also support a publisher-funded router; see
   below.
 - `ui.js`, `cruse-render.js`, `discovered-actions.js`, `form-actions.js` and `sandbox.js`
