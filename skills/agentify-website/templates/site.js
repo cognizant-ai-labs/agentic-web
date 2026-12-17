@@ -90,7 +90,12 @@ export class AssistantMount {
   static greet() {
     const first = document.querySelector("#ns-msgs .ns-msg.bot");
     if (first) {
+      // The runtime's hidden "Assistant: " stays in front of the new text.
+      const speaker = first.querySelector(".ns-sr");
       first.textContent = AssistantMount.GREETING;
+      if (speaker) {
+        first.prepend(speaker);
+      }
     }
   }
 
@@ -145,8 +150,8 @@ export class AssistantMount {
    *   allows the call when this returns nothing.
    */
   static async consent(info) {
-    // defaultConsent() adds the card at once. The card has no role, and the stylesheet
-    // hides the status line while it waits, so name the card and focus its title.
+    // defaultConsent() adds the card at once. The stylesheet hides the status line while
+    // it waits, so name the card and focus its title.
     const answer = AssistantMount.defaultConsent(info);
     AssistantMount.focusConsentCard();
     const decision = await answer;
