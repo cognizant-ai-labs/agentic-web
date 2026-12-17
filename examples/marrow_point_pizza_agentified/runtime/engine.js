@@ -9,7 +9,7 @@ import { AgentNetwork, validateNetwork, parseExternalAgent, redactSlyData, ChatM
 import { LlmClient } from "./llm.js";
 import { ToolSandbox } from "./sandbox.js";
 import { TraceBus } from "./trace.js";
-import { fetchManifest, fetchText, resolveUrl, RemoteRegistry } from "./remote.js";
+import { fetchManifest, fetchText, fetchTextWithDigest, resolveUrl, RemoteRegistry } from "./remote.js";
 import { DeadlineClock, runAgent, toolFailure } from "./runner.js";
 import { McpClient } from "./mcp.js";
 import { fallbackModel, normalizeModelName } from "./model.js";
@@ -108,8 +108,25 @@ export function selectPeerRouter(callerRouter) {
   return { baseUrl: callerRouter.baseUrl, mock: callerRouter.mock === true, publisherFunded: callerRouter.publisherFunded === true };
 }
 
+// Normalize a network URL for pin lookup: no trailing slash.
+function pinKey(url) {
+  try { return new URL(url).href.replace(/\/$/, ""); } catch { return String(url || "").replace(/\/$/, ""); }
+}
+
+/**
+ * True when `pin` names the SHA-256 `sha256` (lowercase hex). A pin is "sha256-" and the
+ * digest in hex, as in agents.lock.json, or in base64, as in SRI and
+ * `coded_tools.integrity`. Any other pin never matches, so a malformed pin fails closed.
+ */
+export function pinMatches(pin, sha256) {
+  const m = /^sha256-(.+)$/i.exec(String(pin || "").trim());
+  if (!m || !/^[0-9a-f]{64}$/.test(String(sha256 || ""))) return false;
+  if (/^[0-9a-f]{64}$/i.test(m[1])) return m[1].toLowerCase() === sha256;
+  return m[1] === btoa(String.fromCharCode(...sha256.match(/../g).map((h) => parseInt(h, 16))));
+}
+
 export class Engine {
-  constructor({ originUrl, trace, sandboxWorkerUrl, byokKey, routerOverride } = {}) {
+  constructor({ originUrl, trace, sandboxWorkerUrl, byokKey, routerOverride, pins } = {}) {
     this.originUrl = (originUrl || (typeof location !== "undefined" ? location.origin : "")).replace(/\/$/, "");
     this.trace = trace || new TraceBus();
     this.sandboxWorkerUrl = sandboxWorkerUrl || "/runtime/sandbox-worker.js";
@@ -127,6 +144,13 @@ export class Engine {
     this.consent = new Map(); // peerOrigin -> "always" (remembered approvals)
     this.consentTail = Promise.resolve(); // one visitor dialog at a time (askVisitor)
     this.onConsent = null; // UI hook: async (info) => "allow"|"always"|"decline"
+    // Caller pins: peer network URL -> "sha256-<digest>" of its definition. From this
+    // option and the top site's links.json `pins`; the option wins for the same URL.
+    this.pins = pins || null;
+    this.publishedPins = null;
+    // Site hook: async ({url, sha256, pin, manifest, network}) => "allow"|"decline".
+    // Called after a peer's definition is fetched and checked, before it can run.
+    this.onPeerDefinition = null;
     this.onLinkRequired = null; // UI hook: async ({reference,...}) => peer URL|null
     this.runtimeAllowedPeers = new Set(); // user-entered, validated link origins
     this.streamSequence = 0;
@@ -243,11 +267,20 @@ export class Engine {
     }
   }
 
-  async _compile(base, manifest, entry, { isTop = false } = {}) {
+  async _compile(base, manifest, entry, { isTop = false, networkUrl = "" } = {}) {
     const hoconUrl = resolveUrl(base, entry.hocon);
-    const text = await fetchText(hoconUrl);
+    const { text, sha256 } = isTop ? { text: await fetchText(hoconUrl), sha256: "" } : await fetchTextWithDigest(hoconUrl);
     const config = parseHocon(text);
-    const publishedLinks = await this._loadPublishedLinks(base, entry.name || entry.hocon);
+    // A peer runs only if it is the definition the caller pinned, and the site's hook
+    // agrees. Checked on the bytes just fetched, before anything of it runs.
+    const peerUrl = networkUrl || hoconUrl;
+    if (!isTop) await this._checkPeerDefinition({ url: peerUrl, sha256, manifest, network: config });
+    // A pinned peer keeps the links its pinned definition binds. Its links.json is not
+    // read: it could re-point a link to a network the caller never pinned.
+    const pinnedPeer = !isTop && this.pinFor(peerUrl) !== null;
+    const linksDoc = pinnedPeer ? {} : await this._loadLinksDoc(base);
+    if (isTop) this.publishedPins = linksDoc.pins && typeof linksDoc.pins === "object" ? linksDoc.pins : null;
+    const publishedLinks = linksDoc.networks?.[entry.name || entry.hocon] || {};
     config.links = { ...(config.links || {}), ...publishedLinks };
     const network = new AgentNetwork(config, entry.name || entry.hocon);
     // Validation gate: a network with structural errors must never run. (Warnings
@@ -295,14 +328,67 @@ export class Engine {
     }
   }
 
-  async _loadPublishedLinks(base, networkName) {
+  async _loadLinksDoc(base) {
     try {
       const resp = await fetch(resolveUrl(base, "/links.json"), { cache: "no-store", credentials: "omit" });
       if (!resp.ok) return {};
-      const doc = await resp.json();
-      return doc?.networks?.[networkName] || {};
+      return (await resp.json()) || {};
     } catch {
       return {};
+    }
+  }
+
+  // The caller's pin for a peer network URL, or null when the network is not pinned:
+  // { definition, tools }. `definition` is the digest string for the network file ("" for
+  // a malformed entry, which never matches). `tools` is the coded-tool bundle digest the
+  // caller reviewed (an SRI string, as in `coded_tools.integrity`), or null. A pin is a
+  // plain digest string, or { integrity, tools }.
+  pinFor(networkUrl) {
+    const pins = { ...(this.publishedPins || {}), ...(this.pins || {}) };
+    for (const [url, value] of Object.entries(pins)) {
+      if (pinKey(url) !== pinKey(networkUrl)) continue;
+      if (typeof value === "string") return { definition: value, tools: null };
+      return { definition: String(value?.integrity || ""), tools: typeof value?.tools === "string" && value.tools.trim() ? value.tools.trim() : null };
+    }
+    return null;
+  }
+
+  // Fail closed when a pinned peer's definition changed, when the coded tools it
+  // publishes are not the ones the caller pinned, or when the site's hook declines it.
+  // The error becomes the calling agent's tool result; the peer never runs.
+  async _checkPeerDefinition({ url, sha256, manifest, network }) {
+    const pinned = this.pinFor(url);
+    const pin = pinned ? pinned.definition : null;
+    if (pinned && !pinMatches(pin, sha256)) {
+      this.trace.note("pin_mismatch", { peerOrigin: hostOf(url), url, what: "network", expected: pin, actual: `sha256-${sha256}` });
+      const error = new Error(`the published network ${url} changed since this site pinned it (pinned ${pin}, fetched sha256-${sha256}); refusing to run it.`);
+      error.code = "PIN_MISMATCH";
+      throw error;
+    }
+    // The coded tools come from the partner's manifest, which the network digest does not
+    // cover. A pinned partner that publishes a bundle runs it only if the caller pinned
+    // the bundle's digest too and the manifest still declares that digest (the sandbox
+    // refuses a bundle that does not match it).
+    const bundle = manifest?.coded_tools?.bundle;
+    if (pinned && bundle) {
+      const declared = String(manifest.coded_tools.integrity || "").trim();
+      if (!pinned.tools || declared !== pinned.tools) {
+        const why = !pinned.tools
+          ? "it publishes coded tools, and the pin has no `tools` digest for them"
+          : `its coded-tool digest is ${declared || "missing"}, not the pinned ${pinned.tools}`;
+        this.trace.note("pin_mismatch", { peerOrigin: hostOf(url), url, what: "tools", expected: pinned.tools || "", actual: declared });
+        const error = new Error(`the published network ${url} is pinned, but ${why}; refusing to run it.`);
+        error.code = "PIN_MISMATCH";
+        throw error;
+      }
+    }
+    if (typeof this.onPeerDefinition !== "function") return;
+    const decision = await this.onPeerDefinition({ url, sha256, pin, manifest, network });
+    if (decision !== "allow") {
+      this.trace.note("peer_definition_declined", { peerOrigin: hostOf(url), url, actual: `sha256-${sha256}` });
+      const error = new Error(`this site declined to run the published network ${url} (sha256-${sha256}).`);
+      error.code = "PEER_DEFINITION_DECLINED";
+      throw error;
     }
   }
 
@@ -492,7 +578,7 @@ export class Engine {
         hocon: resolveUrl(base, entry.hocon),
         toolBundle: manifest.coded_tools?.bundle ? resolveUrl(base, manifest.coded_tools.bundle) : null,
       };
-      const { network, bundleUrl, integrity, llm } = await this._compile(base, manifest, entry);
+      const { network, bundleUrl, integrity, llm } = await this._compile(base, manifest, entry, { networkUrl: `${base}/${entry.name}` });
       await registerRemoteActions(this.actions, { base, network: network.name }, manifest);
       this.trace.end(fetchSpan, { network: network.name, fetchedUrls, peerOrigin: hostOf(origin), brand: manifest.brand });
       session = new Session(this, { network, base, bundleUrl, integrity, manifest, llm, fetchedUrls, brand: manifest.brand });
