@@ -79,6 +79,17 @@ class LinkingCheck {
   static RUN_TIMEOUT_MS = 600000;
 
   /**
+   * How many times Chrome's profile is deleted before the check gives up, as in
+   * conformance's ChromeSession on macOS and Linux.
+   */
+  static PROFILE_DELETE_TRIES = 3;
+
+  /**
+   * The pause between two tries to delete Chrome's profile.
+   */
+  static PROFILE_DELETE_PAUSE_MS = 200;
+
+  /**
    * Each site's port, the address its server binds and the host name it is opened as.
    * Linked sites use different host names, so the runtime's key cookie for one host
    * (runtime/byok.js) never goes to a partner.
@@ -856,11 +867,33 @@ class LinkingCheck {
       await this.router.close();
     }
     if (this.profile !== null) {
-      await rm(this.profile, {
-        recursive: true,
-        force: true,
-      });
+      await this.removeProfile();
     }
+  }
+
+  /**
+   * Delete Chrome's profile. Chrome's helper processes can still write to it just after
+   * Chrome exits, so a failed delete is tried again. As in ChromeSession, the tries are
+   * counted here rather than left to fs.rm's own retries. A profile still there is reported
+   * in one line instead of stopping the report or the exit.
+   */
+  async removeProfile() {
+    let failure = null;
+    for (let attempt = 1; attempt <= LinkingCheck.PROFILE_DELETE_TRIES; attempt += 1) {
+      try {
+        await rm(this.profile, {
+          recursive: true,
+          force: true,
+        });
+        return;
+      } catch (error) {
+        failure = error;
+        if (attempt < LinkingCheck.PROFILE_DELETE_TRIES) {
+          await LinkingCheck.sleep(LinkingCheck.PROFILE_DELETE_PAUSE_MS);
+        }
+      }
+    }
+    this.say(`Chrome's profile folder ${this.profile} could not be deleted (${failure.code || failure.message}); delete it by hand.`);
   }
 
   /**

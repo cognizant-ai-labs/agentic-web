@@ -93,8 +93,8 @@ node tests/linking/chrome/run_linking_check.mjs [--chrome <path>]
 - The output goes to a new temp folder, or `--out`, never inside the repository:
   `summary.txt`, `report.json`, each case's evidence in `cases/`, the server and router
   logs in `logs/`, and the test sites it served in `sites/`. Chrome's profile, which holds
-  the fake key, is deleted at the end. The check fails if the key appears in any other
-  output file.
+  the fake key, is deleted at the end, in up to three tries, and the check says so if it is
+  still there. The check fails if the key appears in any other output file.
 
 | Case | Checks |
 | --- | --- |
