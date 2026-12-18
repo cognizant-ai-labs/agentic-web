@@ -1,15 +1,16 @@
 // Checks that the 90 seconds each visitor message gets also hold for model calls already
 // running (issue #63, item 2). A model call still running when they pass is stopped, on
 // the visitor's site and in a partner network, and the message fails with the reason. Time
-// the visitor spends on a dialog still does not count, and no timer outlives a message. An
-// agent that uses all its steps on tool calls fails, instead of giving an empty answer.
+// the visitor spends on a dialog still does not count, neither for a model call nor for a
+// call that starts meanwhile, and no timer outlives a message. An agent that uses all its
+// steps on tool calls fails, instead of giving an empty answer.
 // Run from the repository root: node --test "tests/**/*.test.mjs"
 // The sites, the router and the key are fakes behind a stub fetch. No model is called.
 // The clock is mocked, so no test waits 90 seconds.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Engine } from "../../../../skills/agentify-website/runtime/engine.js";
-import { DeadlineClock, OUT_OF_TIME } from "../../../../skills/agentify-website/runtime/runner.js";
+import { DeadlineClock, OUT_OF_TIME, consumeAgentBudget, consumeRemoteBudget } from "../../../../skills/agentify-website/runtime/runner.js";
 import { FakeSites } from "./fake_sites.mjs";
 
 /**
@@ -115,6 +116,35 @@ class DeadlineTest {
       });
     };
     return held;
+  }
+
+  /**
+   * Make the router keep an agent's first model call waiting until the test lets it
+   * answer, as a slow provider does. Its answer then follows the script.
+   *
+   * :param sites: The fake sites.
+   * :param agent: The agent whose first model call waits.
+   * :return: The gate: started, true once the call was made, and open, which lets it
+   *   answer.
+   */
+  static gate(sites, agent) {
+    const gate = {
+      started: false,
+      open: null,
+    };
+    const opened = new Promise((resolve) => {
+      gate.open = resolve;
+    });
+    const chat = sites.chat.bind(sites);
+    sites.chat = (init) => {
+      const reply = chat(init);
+      if (gate.started || sites.requests[sites.requests.length - 1].agent !== agent) {
+        return reply;
+      }
+      gate.started = true;
+      return opened.then(() => reply);
+    };
+    return gate;
   }
 
   /**
@@ -228,6 +258,18 @@ class DeadlineTest {
   }
 
   /**
+   * Why the turn's agent and partner calls were skipped, from the trace.
+   *
+   * :param engine: The engine the turn ran on.
+   * :return: The reason for each skipped call, in order.
+   */
+  static skips(engine) {
+    return engine.trace.events
+      .filter((event) => event.phase === "note" && event.kind === "composition_limit")
+      .map((event) => event.reason);
+  }
+
+  /**
    * Check that the turn failed because its 90 seconds ran out.
    *
    * :param turn: The turn from start(), ended.
@@ -329,6 +371,103 @@ class DeadlineTest {
       assert.deepEqual(sites.unexpected, []);
     } finally {
       sites.restore();
+    }
+  }
+
+  /**
+   * A call that starts while the visitor has a dialog open is not skipped as late, even
+   * when the dialog stays open past the message's 90 seconds. The checks that skip late
+   * calls ask the message's clock, which stands still then, as the model calls do. Here
+   * the scout's model call answers 95 seconds in, while the partner's card is still open,
+   * and the scout's call to its helper still runs.
+   */
+  static async testDialogTimeDoesNotSkipACall(t) {
+    t.mock.timers.enable({apis: DeadlineTest.MOCKED});
+    const caller = FakeSites.network({}, [
+      FakeSites.agent("caller_front", [FakeSites.PARTNER_URL, "caller_scout"], {}),
+      FakeSites.agent("caller_scout", ["caller_helper"], {}),
+      FakeSites.agent("caller_helper", [], {}),
+    ]);
+    const partner = FakeSites.network({}, [
+      FakeSites.agent("partner_front", [], {}),
+    ]);
+    const sites = new FakeSites(caller, partner, {caller_scout: ["caller_helper"]});
+    DeadlineTest.callAtOnce(sites, [FakeSites.PARTNER_TOOL, "caller_scout"]);
+    const scout = DeadlineTest.gate(sites, "caller_scout");
+    const card = {
+      helperCalls: 0,
+      closed: false,
+    };
+    sites.install();
+    try {
+      const engine = DeadlineTest.engine(async () => {
+        await DeadlineTest.until(() => scout.started);
+        t.mock.timers.tick(95_000);
+        scout.open();
+        // The scout's model call now asks for its helper, 95 seconds into the message.
+        await DeadlineTest.until(() => sites.calls("caller_helper") === 1 || DeadlineTest.skips(engine).length > 0);
+        card.helperCalls = sites.calls("caller_helper");
+        card.closed = true;
+        return "allow";
+      });
+      const turn = DeadlineTest.start(engine);
+      assert.ok(await DeadlineTest.until(() => card.closed), "The visitor was not asked about the partner.");
+      assert.deepEqual(DeadlineTest.skips(engine), [], "A call that started while the card was open was skipped as late.");
+      assert.equal(card.helperCalls, 1, "The scout's helper did not run while the card was open.");
+      assert.ok(await DeadlineTest.until(() => turn.ended), "The message did not end.");
+      assert.equal(sites.calls("partner_front"), 1, "The partner did not run after the card.");
+      const last = turn.events[turn.events.length - 1];
+      assert.equal(last.type, "turn.completed");
+      assert.equal(last.result.text, "caller_front answer");
+      assert.deepEqual(sites.unexpected, []);
+    } finally {
+      sites.restore();
+    }
+  }
+
+  /**
+   * Both budget checks ask the message's clock. While the visitor has a dialog open its
+   * time stands still, so neither check calls a new call late, however long the dialog
+   * stays open. After the dialog the clock runs on from where it stood: both checks skip
+   * new calls from the moved deadline, by the time itself even before the clock's timer
+   * has run, and a dialog opened then does not give back the time.
+   */
+  static async testBudgetChecksAskTheClock(t) {
+    t.mock.timers.enable({apis: DeadlineTest.MOCKED});
+    const engine = DeadlineTest.engine();
+    const composition = {
+      remoteCalls: 0,
+      peerCalls: new Map(),
+      maxRemoteCalls: 4,
+      maxCallsPerPeer: 1,
+      agentCalls: 0,
+      maxAgentCalls: 24,
+      deadline: Date.now() + 90_000,
+    };
+    composition.clock = new DeadlineClock(composition);
+    try {
+      t.mock.timers.tick(30_000);
+      const onTheCard = await engine.askVisitor(async () => {
+        t.mock.timers.tick(120_000);
+        return [consumeAgentBudget(composition), consumeRemoteBudget(composition, "partner.test::partner_front")];
+      }, composition);
+      assert.deepEqual(onTheCard, [null, null], "A call that started while a dialog was open was skipped as late.");
+      t.mock.timers.tick(59_999);
+      assert.equal(consumeAgentBudget(composition), null, "The agents did not get the rest of their 90 seconds after the dialog.");
+      // The deadline passes before the clock's timer runs, as on a busy page. setTime moves
+      // the mocked Date without running timers, where tick would run the clock's timer.
+      t.mock.timers.setTime(Date.now() + 1);
+      assert.equal(composition.clock.signal.aborted, false);
+      assert.equal(consumeAgentBudget(composition), "the 90-second query deadline was reached");
+      assert.equal(consumeRemoteBudget(composition, "other.test::other_front"), "the composition deadline was reached");
+      const late = await engine.askVisitor(async () => {
+        t.mock.timers.tick(10_000);
+        return consumeAgentBudget(composition);
+      }, composition);
+      assert.equal(late, "the 90-second query deadline was reached", "A dialog gave back time that had run out.");
+      assert.equal(composition.clock.signal.aborted, true, "The clock did not stop the message after a dialog opened at its deadline.");
+    } finally {
+      composition.clock.end();
     }
   }
 
@@ -486,6 +625,8 @@ class DeadlineTest {
 test("a model call still running at the deadline stops, and the message fails", DeadlineTest.testHeldCallStopsAtTheDeadline);
 test("a partner's model call still running at the deadline stops too", DeadlineTest.testHeldPartnerCallStopsAtTheDeadline);
 test("time on a dialog does not stop a model call running meanwhile", DeadlineTest.testDialogTimeDoesNotStopACall);
+test("time on a dialog does not skip a call that starts meanwhile", DeadlineTest.testDialogTimeDoesNotSkipACall);
+test("the budget checks ask the message's clock", DeadlineTest.testBudgetChecksAskTheClock);
 test("the LangChain runner's model call stops at the deadline too", DeadlineTest.testLangChainCallStopsAtTheDeadline);
 test("a client's own words for an aborted call still tell the visitor and the trace why", DeadlineTest.testOtherAbortErrorsSayWhy);
 test("no timer outlives a message", DeadlineTest.testNoTimerOutlivesAMessage);

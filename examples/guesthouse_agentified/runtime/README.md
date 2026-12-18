@@ -158,10 +158,12 @@ Edited files. Each one has a line near its top saying that it was changed:
 - `engine.js` and `runner.js` hold every model call to the message's 90 seconds, on this
   site and in a partner network (`DeadlineClock`). A call still running when they pass is
   stopped, one that would start after them fails at once, and the message fails with the
-  reason. The clock stops while the visitor has a dialog open. An agent whose model calls
-  tools on every step until its steps run out fails, instead of giving an empty answer. The
-  LangChain runner (`?runner=langchain`) still gives the empty answer: its loop is in the
-  prebuilt `generated/agent-runner.bundle.js`.
+  reason. The clock stops while the visitor has a dialog open. The checks that skip an
+  agent or partner call that would start after the 90 seconds ask the same clock, so a
+  call that starts while a dialog is open is not skipped as late. An agent whose model
+  calls tools on every step until its steps run out fails, instead of giving an empty
+  answer. The LangChain runner (`?runner=langchain`) still gives the empty answer: its
+  loop is in the prebuilt `generated/agent-runner.bundle.js`.
 
 Private context. A value such as a booking code can go to the visitor without any model
 seeing it, as neuro-san's sly_data does. No model request ever holds sly_data.
