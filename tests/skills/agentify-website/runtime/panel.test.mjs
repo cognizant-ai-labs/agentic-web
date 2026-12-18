@@ -176,7 +176,8 @@ class PanelKeyTest {
       await chrome?.stop();
       server?.kill();
       routers.server.close();
-      await rm(out, {recursive: true, force: true});
+      // Chrome's helper processes can still write to the profile just after it exits.
+      await rm(out, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
     }
   }
 }

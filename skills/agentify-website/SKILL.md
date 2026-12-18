@@ -29,6 +29,9 @@ In the commands below, `SKILL_DIR` is the folder that contains this file.
 
 ## Workflow
 
+To give a site that already has an assistant the current runtime, follow "Update an existing
+site" in `references/bundle_and_hosting.md` instead of the steps below.
+
 ### 1. Inventory the site
 
 Read every page and script. Fill in the inventory table from
@@ -254,7 +257,7 @@ Tell the user:
 | --- | --- |
 | `references/network_design.md` | Inventory, agent count, delegation, instructions, worked example |
 | `references/site_actions.md` | Action registry, effects, receipts, what to test |
-| `references/bundle_and_hosting.md` | Output layout, manifest, mounting, providers, hosting, discovery |
+| `references/bundle_and_hosting.md` | Output layout, updating a site, manifest, mounting, providers, hosting, discovery |
 | `references/live_url_mode.md` | Companion assistant for a public URL without source |
 | `references/linking.md` | Calls between agent sites: the bridge, shared reads and writes, partner sites, checks |
 | `runtime/` | Browser runtime; copy into each site unchanged (see `runtime/README.md`) |
