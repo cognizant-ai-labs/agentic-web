@@ -97,6 +97,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   or boolean rule on a front agent makes every partner call fail. Any other rule, such as
   a plain string, lets nothing through. As in neuro-san, `"*"` in a list names a field
   called `*`; it does not let every field through.
+- `runner.js` gives an agent that another agent calls as a tool every argument its
+  function declares, as neuro-san does: the request text, then one sentence for each other
+  argument, such as `The priority is 'cheapest'.` (`agentRequestText`). nsDeploy passes
+  only the request.
 - `engine.js` and `runner.js` apply neuro-san's other two `sly_data` rules. When a
   partner network is done, it sends back only the fields its front agent's
   `allow.to_upstream` lets through, and the agent that called it keeps only the fields its
