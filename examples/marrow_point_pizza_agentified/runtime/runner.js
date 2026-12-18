@@ -35,6 +35,11 @@ function hostOfUrl(url) {
   try { return new URL(url).host; } catch { return url; }
 }
 
+// The network name in a partner URL, or "" when the URL names none.
+function linkedName(url, baseOrigin) {
+  try { return parseExternalAgent(url, baseOrigin).agentName || ""; } catch { return ""; }
+}
+
 // Consent protects a site boundary, not every service call. Local MCP hosts are
 // deliberately exposed through same-origin /_mcp routes and are part of the page
 // the visitor already chose to use. /ext-mcp is the exception: it is a
@@ -616,7 +621,10 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
   if (entry.kind === "link") {
     const target = await ctx.resolveLink(entry.reference, parentSpan);
     if (!target) return `The user did not link '${entry.reference}'. Continue without it.`;
-    return dispatchToolCall(ctx, { kind: "remote", url: target, label: entry.reference, callerSpec: entry.callerSpec }, args, parentSpan, chain);
+    // Name the linked network, as a direct partner is named, not the slot: a card that
+    // asks to contact "site_1" doesn't tell the visitor who gets the request.
+    const label = ctx.network.linkLabels?.[target] || linkedName(target, ctx.baseOrigin) || entry.reference;
+    return dispatchToolCall(ctx, { kind: "remote", url: target, label, callerSpec: entry.callerSpec }, args, parentSpan, chain);
   }
 
   if (entry.kind === "remote") {
