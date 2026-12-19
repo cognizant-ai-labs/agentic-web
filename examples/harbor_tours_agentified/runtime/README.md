@@ -162,6 +162,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   tools on every step until its steps run out fails, instead of giving an empty answer. The
   LangChain runner (`?runner=langchain`) still gives the empty answer: its loop is in the
   prebuilt `generated/agent-runner.bundle.js`.
+- `mcp.js` and `runner.js` give an MCP call's trace events the host of the site whose
+  agent makes the call, as the runner's other events have, so the ⚙ Developer breadcrumb
+  reads `site ▸ MCP host`. In the agent graph, `ui.js` labels an MCP server written as a
+  `{ url, tools }` descriptor by its host.
 
 Private context. A value such as a booking code can go to the visitor without any model
 seeing it, as neuro-san's sly_data does. No model request ever holds sly_data.

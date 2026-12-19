@@ -1768,12 +1768,16 @@ function renderWidget(container, spec, onSubmit, turnId) {
 // MCP/remote/coded tools are typed leaf boxes). A shared sub-agent is expanded once;
 // later references show as "↩ name" (also breaks cycles). The active agent/origin
 // box glows + its dot pulses.
-function renderNodes(el, net, activeAgents, activeOrigins = new Set()) {
+export function renderNodes(el, net, activeAgents, activeOrigins = new Set()) {
   if (!net) return;
   const tools = net.config.tools || [];
   const specByName = new Map(tools.filter((a) => a && a.name).map((a) => [a.name, a]));
   const isAgent = (n) => { const s = specByName.get(n); return !!(s && s.instructions && !s.class && !s.toolbox); };
-  const hostOfRef = (ref) => { try { return new URL(ref).host; } catch { return String(ref); } };
+  // An MCP server may be written as a { url, tools } descriptor (references/network_design.md).
+  const hostOfRef = (ref) => {
+    const url = typeof ref === "string" ? ref : ref?.url;
+    try { return new URL(url).host; } catch { return String(url ?? "tool"); }
+  };
   const front = net.findFrontMan();
   const rendered = new Set();
 
