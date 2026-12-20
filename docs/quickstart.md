@@ -128,7 +128,9 @@ order, the browser asks you to confirm.
 ### Make it useful
 
 Now connect your site to other agentic websites: see
-[Connect to other agent networks](../README.md#connect-to-other-agent-networks).
+[Connect to other agent networks](../README.md#connect-to-other-agent-networks). If one of
+those sites writes on yours, see [Cross-site actions](transactions.md) for idempotency,
+unknown outcomes and receipts.
 
 The runtime the skill copies into your site is an example. Once you know how it works,
 change your site's copy as you like. We fix bugs and conflicts with the
