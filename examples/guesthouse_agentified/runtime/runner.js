@@ -278,7 +278,7 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
         }
       }
       const client = await ctx.resolveMcp(ref, parentSpan);
-      for (const t of await client.listTools(parentSpan)) {
+      for (const t of await client.listTools(parentSpan, ctx.displayOrigin)) {
         const name = safeName(`mcp_${t.name}`);
         toolByName.set(name, { kind: "mcp", ref, client, mcpName: t.name, requiresApproval });
         toolSchemas.push(schemaFor(name, { description: t.description, parameters: t.inputSchema }));
@@ -610,7 +610,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
         return `The user declined to send this request to ${host}. Continue without it.`;
       }
     }
-    return entry.client.callTool(entry.mcpName, args, parentSpan);
+    return entry.client.callTool(entry.mcpName, args, parentSpan, ctx.displayOrigin);
   }
 
   if (entry.kind === "link") {

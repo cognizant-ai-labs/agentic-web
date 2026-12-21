@@ -21,9 +21,12 @@ export class McpClient {
     this.rpcId = 0;
   }
 
-  async _rpc(method, params, { parentSpan, notification = false } = {}) {
+  // origin is the host of the site whose agent makes the call (the runner's
+  // ctx.displayOrigin). It comes with each call, because one client serves every
+  // network that lists the same server.
+  async _rpc(method, params, { parentSpan, origin, notification = false } = {}) {
     const span = this.trace?.start("mcp_call", {
-      parent: parentSpan, peerOrigin: hostOf(this.url), url: this.url, method, args: params,
+      parent: parentSpan, origin, peerOrigin: hostOf(this.url), url: this.url, method, args: params,
     });
     try {
       const body = { jsonrpc: "2.0", method, params: params || {} };
@@ -52,6 +55,7 @@ export class McpClient {
         const progress = params.progress ?? params.data ?? params;
         this.trace?.note("tool_progress", {
           parent: span,
+          origin,
           peerOrigin: hostOf(this.url),
           toolKind: "MCP",
           method: notice.method,
@@ -69,28 +73,28 @@ export class McpClient {
     }
   }
 
-  async ensureInit(parentSpan) {
+  async ensureInit(parentSpan, origin) {
     if (this.initialized) return this.initialized;
     this.initialized = (async () => {
       await this._rpc("initialize", {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
         clientInfo: { name: "neuro-san-web", title: "neuro-san-web MCP client", version: "0.1.0" },
-      }, { parentSpan });
-      await this._rpc("notifications/initialized", {}, { parentSpan, notification: true });
+      }, { parentSpan, origin });
+      await this._rpc("notifications/initialized", {}, { parentSpan, origin, notification: true });
     })();
     return this.initialized;
   }
 
-  async listTools(parentSpan) {
-    await this.ensureInit(parentSpan);
-    const result = await this._rpc("tools/list", {}, { parentSpan });
+  async listTools(parentSpan, origin) {
+    await this.ensureInit(parentSpan, origin);
+    const result = await this._rpc("tools/list", {}, { parentSpan, origin });
     return result?.tools || [];
   }
 
-  async callTool(name, args, parentSpan) {
-    await this.ensureInit(parentSpan);
-    const result = await this._rpc("tools/call", { name, arguments: args || {} }, { parentSpan });
+  async callTool(name, args, parentSpan, origin) {
+    await this.ensureInit(parentSpan, origin);
+    const result = await this._rpc("tools/call", { name, arguments: args || {} }, { parentSpan, origin });
     const parts = (result?.content || []).map((c) => (c.type === "text" ? c.text : JSON.stringify(c)));
     const text = parts.join("\n");
     return result?.isError ? `MCP tool error: ${text}` : text;
