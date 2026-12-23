@@ -405,6 +405,10 @@ limits:
   and a short message. The chat shows that message as written, for example "Today's free
   allowance on this site is used up. To keep going, add your own key in ⚙ AI model
   settings."
+  To decline with status 200 instead, send the message as the content of an ordinary
+  streamed chat reply, with the header `X-Nsdeploy-LLM-Refusal: <reason>` and
+  `Access-Control-Expose-Headers: X-Nsdeploy-LLM-Refusal`. The chat shows the message
+  as an error, and no agent takes it for an answer.
 
 To check it, open the site in a browser with no saved key. The first line of ⚙ AI model
 settings should say "paid for by this site, no key needed", and the chat should answer.
