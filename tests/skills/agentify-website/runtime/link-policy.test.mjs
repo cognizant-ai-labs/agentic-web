@@ -167,9 +167,35 @@ class LinkPolicyTest {
       restore();
     }
   }
+
+  /**
+   * A saved link is used without asking until clearLinks() forgets it.
+   */
+  static async testClearedLinkIsAskedAgain() {
+    const sites = LinkPolicyTest.sites({mode: "closed"});
+    const storage = new FakeStorage();
+    const restore = LinkPolicyTest.useStorage(storage);
+    sites.install();
+    try {
+      const engine = new Engine({originUrl: FakeSites.CALLER, byokKey: FakeSites.KEY, modelOverride: "visitor-model"});
+      let prompts = 0;
+      engine.onLinkRequired = async () => { prompts += 1; return FakeSites.PARTNER_URL; };
+      engine.onConsent = async () => "allow";
+      await engine.runTurn(FakeSites.REQUEST);
+      await engine.runTurn(FakeSites.REQUEST);
+      assert.equal(prompts, 1, "The saved link was not reused.");
+      engine.clearLinks([LinkPolicyTest.SLOT]);
+      await engine.runTurn(FakeSites.REQUEST);
+      assert.equal(prompts, 2, "The visitor was not asked again.");
+    } finally {
+      sites.restore();
+      restore();
+    }
+  }
 }
 
 test("a closed policy refuses a typed link to an unlisted origin before contacting it", LinkPolicyTest.testClosedPolicyRefusesUnlistedOrigin);
 test("a closed policy still links a typed link to a listed origin", LinkPolicyTest.testClosedPolicyLinksListedOrigin);
 test("an open policy refuses a typed link to a denied origin before contacting it", LinkPolicyTest.testOpenPolicyRefusesDeniedOrigin);
 test("a closed policy drops a refused saved link so the next message asks again", LinkPolicyTest.testClosedPolicyDropsRefusedSavedLink);
+test("clearLinks forgets a saved link, so the visitor is asked again", LinkPolicyTest.testClearedLinkIsAskedAgain);
