@@ -134,6 +134,8 @@ export class Engine {
     this.actionPresentations = new Map();
     this.actionSubmissions = new Map();
     this.onActionConfirm = async () => false;
+    // UI hook, (item) => {done(receipt)}: shows a write before it runs.
+    this.onActionNotice = null;
   }
 
   // Keep the fields the front agent sent up this turn for the next turns. As neuro-san's
@@ -446,6 +448,8 @@ export class Engine {
       resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan, composition, manifest),
       requestConsent: (info) => self.requestConsent(info, composition),
       confirmWebsiteActions: (items) => self.askVisitor(() => self.onActionConfirm(items), composition),
+      // Without the UI's notice, runner.js offers no write as a tool.
+      noticeWebsiteAction: typeof self.onActionNotice === "function" ? (item) => self.onActionNotice(item) : undefined,
       // LangChain.js AgentRunner intrinsic (neuro-san-web owns the loop)
       // The bundled LangChain runner expects an HTTP OpenAI-compatible endpoint.
       // Static bundles use the dependency-free manual loop for browser://mock.

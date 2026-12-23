@@ -217,9 +217,8 @@ Tell the user:
 - the exact test commands and their results;
 - the limits:
   - static hosting only, with a patched copy of nsdeploy's runtime;
-  - `write` actions run without showing the visitor first, which the spec does not
-    allow, so a model that follows text in a partner's answer could change the page's
-    state without asking;
+  - `write` actions are shown in the chat but not confirmed, so a model that follows
+    text in a partner's answer could change the page's state without asking;
   - partners get only the actions `bridge/bridge-actions.js` shares with them. Without
     it, live availability and changes such as bookings stay on the site's own page;
   - each partner call runs on the visitor's key after the visitor agrees, at most 4 per
