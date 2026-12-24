@@ -226,8 +226,6 @@ Tell the user:
     message and 1 per partner, and costs more than the card's token estimate;
   - a partner that accepts the connection but never answers leaves the chat waiting,
     with no way to stop it except reloading the page;
-  - the consent card shows only the first 140 characters of a request, and the partner
-    gets all of it;
   - the consent card shows the partner's host without its scheme, and "Always allow"
     covers that host until the page is reloaded;
   - under a subpath or another host name, a partner that names this site may show the
