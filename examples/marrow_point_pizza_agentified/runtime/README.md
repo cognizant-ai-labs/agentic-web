@@ -142,7 +142,7 @@ Edited files. Each one has a line near its top saying that it was changed:
   in `runner.js` both use it, so they always mean the same network. A relative address,
   such as `/other_network`, is read the way a browser reads a link on the site of the
   network that lists it, so in a partner network it points to the partner's site, not the
-  visitor's. The name is decoded, so `my%20net` finds the network `my net`.
+  visitor's. The name is decoded, so `my%20net` finds the network `my net`. `fetchManifest`, `fetchText` and `engine.js`'s `_loadPublishedLinks` bound each request with a configurable timeout (`DEFAULT_FETCH_TIMEOUT_MS`, 15 s; `Engine({ fetchTimeoutMs })`) and fail closed with `REMOTE_FETCH_TIMEOUT` instead of hanging when a partner server never responds.
   It fetches a site's `agent-manifest.json` and network files with `credentials: "omit"`,
   so they go without cookies, as `engine.js` does for `links.json` and for the manifest it
   reads to check a saved router.

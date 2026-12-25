@@ -9,7 +9,7 @@ import { AgentNetwork, validateNetwork, parseExternalAgent, redactSlyData, ChatM
 import { LlmClient } from "./llm.js";
 import { ToolSandbox } from "./sandbox.js";
 import { TraceBus } from "./trace.js";
-import { fetchManifest, fetchText, resolveUrl, RemoteRegistry } from "./remote.js";
+import { DEFAULT_FETCH_TIMEOUT_MS, fetchManifest, fetchText, fetchWithTimeout, resolveUrl, RemoteRegistry } from "./remote.js";
 import { DeadlineClock, runAgent, toolFailure } from "./runner.js";
 import { McpClient } from "./mcp.js";
 import { fallbackModel, normalizeModelName } from "./model.js";
@@ -109,13 +109,14 @@ export function selectPeerRouter(callerRouter) {
 }
 
 export class Engine {
-  constructor({ originUrl, trace, sandboxWorkerUrl, byokKey, routerOverride } = {}) {
+  constructor({ originUrl, trace, sandboxWorkerUrl, byokKey, routerOverride, fetchTimeoutMs } = {}) {
     this.originUrl = (originUrl || (typeof location !== "undefined" ? location.origin : "")).replace(/\/$/, "");
     this.trace = trace || new TraceBus();
     this.sandboxWorkerUrl = sandboxWorkerUrl || "/runtime/sandbox-worker.js";
     this.byokKey = byokKey || "";
     this.routerOverride = routerOverride || "";
     this.modelOverride = normalizeModelName(arguments[0] && arguments[0].modelOverride);
+    this.fetchTimeoutMs = fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     this.registry = new RemoteRegistry({ trace: this.trace });
     this.sandbox = new ToolSandbox({ workerUrl: this.sandboxWorkerUrl, trace: this.trace });
     this.top = null; // {network, base, bundleUrl, manifest, llm}
@@ -206,7 +207,7 @@ export class Engine {
   async loadTop() {
     const span = this.trace.start("compile", { origin: hostOf(this.originUrl), what: "top network" });
     try {
-      const { manifest, base } = await fetchManifest(this.originUrl);
+      const { manifest, base } = await fetchManifest(this.originUrl, { timeoutMs: this.fetchTimeoutMs });
       const entry = manifest.networks[0];
       // Set manifest early so resolveRemote/resolveMcp policy checks have it.
       this.top = { manifest, base };
@@ -248,7 +249,7 @@ export class Engine {
 
   async _compile(base, manifest, entry, { isTop = false } = {}) {
     const hoconUrl = resolveUrl(base, entry.hocon);
-    const text = await fetchText(hoconUrl);
+    const text = await fetchText(hoconUrl, { timeoutMs: this.fetchTimeoutMs });
     const config = parseHocon(text);
     const publishedLinks = await this._loadPublishedLinks(base, entry.name || entry.hocon);
     config.links = { ...(config.links || {}), ...publishedLinks };
@@ -300,11 +301,17 @@ export class Engine {
 
   async _loadPublishedLinks(base, networkName) {
     try {
-      const resp = await fetch(resolveUrl(base, "/links.json"), { cache: "no-store", credentials: "omit" });
-      if (!resp.ok) return {};
-      const doc = await resp.json();
+      const doc = await fetchWithTimeout(
+        resolveUrl(base, "/links.json"),
+        { cache: "no-store", credentials: "omit" },
+        {
+          timeoutMs: this.fetchTimeoutMs,
+          read: async (resp) => (resp.ok ? resp.json() : null),
+        }
+      );
       return doc?.networks?.[networkName] || {};
-    } catch {
+    } catch (err) {
+      if (err?.code === "REMOTE_FETCH_TIMEOUT") throw err;
       return {};
     }
   }
@@ -345,7 +352,7 @@ export class Engine {
     }
     const requested = parsed.pathname.endsWith("/") ? "" : parsed.pathname.split("/").filter(Boolean).pop() || "";
     const origin = (requested ? new URL("./", parsed).href : `${parsed.origin}${parsed.pathname}`).replace(/\/$/, "");
-    const { manifest } = await fetchManifest(origin);
+    const { manifest } = await fetchManifest(origin, { timeoutMs: this.fetchTimeoutMs });
     const networks = manifest.networks || [];
     const norm = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     let entry = requested ? networks.find((item) => item.name === requested) : null;
@@ -505,7 +512,7 @@ export class Engine {
     });
     let session;
     try {
-      const { manifest, base } = await fetchManifest(origin);
+      const { manifest, base } = await fetchManifest(origin, { timeoutMs: this.fetchTimeoutMs });
       // Fail closed: only run the exact published network that was requested —
       // never silently fall back to a different (e.g. networks[0]) network.
       const entry = manifest.networks.find((n) => n.name === lastSeg);

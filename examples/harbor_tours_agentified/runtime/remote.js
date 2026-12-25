@@ -4,19 +4,63 @@
 // locally. This is the "fetch-and-run-locally" cross-origin composition model:
 // there is no agent server — the caller's browser runs the peer's published files.
 
-export async function fetchManifest(originUrl) {
+export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
+
+function timeoutError(url, timeoutMs) {
+  const err = new Error(`fetch timed out after ${timeoutMs} ms for ${url}`);
+  err.name = "TimeoutError";
+  err.code = "REMOTE_FETCH_TIMEOUT";
+  return err;
+}
+
+export async function fetchWithTimeout(url, init = {}, { timeoutMs = DEFAULT_FETCH_TIMEOUT_MS, read } = {}) {
+  const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_FETCH_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(timeoutError(url, limit));
+  }, limit);
+  try {
+    const resp = await fetch(url, { ...init, signal: controller.signal });
+    return read ? await read(resp) : resp;
+  } catch (err) {
+    if (timedOut) throw timeoutError(url, limit);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchManifest(originUrl, { timeoutMs = DEFAULT_FETCH_TIMEOUT_MS } = {}) {
   const base = originUrl.replace(/\/$/, "");
   const url = `${base}/agent-manifest.json`;
-  const resp = await fetch(url, { credentials: "omit" }); // public file: send no cookies
-  if (!resp.ok) throw new Error(`manifest fetch ${resp.status} for ${url}`);
-  const manifest = await resp.json();
+  const manifest = await fetchWithTimeout(
+    url,
+    { credentials: "omit" }, // public file: send no cookies
+    {
+      timeoutMs,
+      read: async (resp) => {
+        if (!resp.ok) throw new Error(`manifest fetch ${resp.status} for ${url}`);
+        return resp.json();
+      },
+    }
+  );
   return { manifest, base, url };
 }
 
-export async function fetchText(url) {
-  const resp = await fetch(url, { credentials: "omit" }); // public file: send no cookies
-  if (!resp.ok) throw new Error(`fetch ${resp.status} for ${url}`);
-  return resp.text();
+export async function fetchText(url, { timeoutMs = DEFAULT_FETCH_TIMEOUT_MS } = {}) {
+  return fetchWithTimeout(
+    url,
+    { credentials: "omit" }, // public file: send no cookies
+    {
+      timeoutMs,
+      read: async (resp) => {
+        if (!resp.ok) throw new Error(`fetch ${resp.status} for ${url}`);
+        return resp.text();
+      },
+    }
+  );
 }
 
 // Resolve a relative path against an origin base.
