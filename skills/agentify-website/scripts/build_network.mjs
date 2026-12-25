@@ -564,6 +564,10 @@ class NetworkBuilder {
     if (NetworkBuilder.isSiteActionAgent(agent)) {
       return;
     }
+    // A toolbox tool with a fixed URL, such as requests_get, runs as a REST call (runtime/runner.js, dispatchRest).
+    if (typeof agent.toolbox === "string" && agent.args && agent.args.url && !agent.class) {
+      return;
+    }
     if (agent.toolbox || agent.class) {
       this.errors.push(`${name}: toolbox/class tools cannot run in a static browser bundle. Use a website action or an MCP URL.`);
       return;
@@ -694,9 +698,10 @@ class NetworkBuilder {
    * Say whether an entry of the network's tools list is a toolbox agent that a static site can
    * run.
    *
-   * An entry with a URL is a REST tool, and one with a class is a coded tool; neither runs
-   * in a static bundle. checkToolboxAgents checks that the rest name website actions, which
-   * the runtime gives to the agents that list them (runtime/runner.js, buildToolTable).
+   * An entry with a URL is a REST tool, which checkAgent allows, and one with a class is a
+   * coded tool, which does not run in a static bundle. checkToolboxAgents checks that the
+   * rest name website actions, which the runtime gives to the agents that list them
+   * (runtime/runner.js, buildToolTable).
    *
    * :param entry: One entry of the network's tools list, or null.
    * :return: True for a toolbox agent with no URL and no class.
