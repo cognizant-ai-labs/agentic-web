@@ -114,6 +114,8 @@ Edited files. Each one has a line near its top saying that it was changed:
   `allow.to_downstream`, not always the front agent. Also as in neuro-san, `kernel.js`
   reads a plain `allow.sly_data` rule when the agent has no `allow.to_downstream`
   `sly_data` rule. It sets only what goes to a partner, not what comes back.
+- `engine.js`, `remote.js` and `index.js` let a calling site pin a partner network (see
+  "Caller pins" below).
 - `index.js` tells visitors that only actions that cannot be undone ask first, when the
   site offers `website_*` tools. Opening its "website actions connected" line lists the
   page's actions by name and marks the ones that ask first. It also finishes an
@@ -200,6 +202,39 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   the Provider URL box holds `base_url` clears the box, which means `byok_router`, and
   the model check before Save and start skips a keyed request to `base_url`.
 - `in-use-line.js` says the site pays and shows no key.
+
+Caller pins. A site reviews a partner network once, but the partner can change its
+definition at any time, and the next call runs the new one. A site can pin the SHA-256 of
+each partner's network definition, as `"sha256-<hex>"` (or SRI base64), by network URL:
+in its own `links.json` under `pins`, or with `boot(..., { pins })`. Then:
+
+- `engine.js` hashes the exact bytes of a partner's definition when it fetches it
+  (`fetchTextWithDigest` in `remote.js`), before anything of it runs. If the site pinned
+  that network and the digest differs, or the pin is malformed, the call fails: the
+  calling agent gets a tool error that says the network changed, and the trace gets a
+  `pin_mismatch` event. This holds when the visitor chose "Always allow" for the partner,
+  which skips `onConsent`.
+- A partner's coded tools come from its `agent-manifest.json`, which that digest does not
+  cover. So a pinned partner whose manifest names a coded-tool bundle (`coded_tools.bundle`)
+  runs only if the pin also carries the bundle's digest, as
+  `{ "integrity": "sha256-<hex>", "tools": "<the manifest's coded_tools.integrity>" }`, and
+  the manifest still declares exactly that digest. The sandbox refuses a bundle that does
+  not match it. A pin that is only a digest string, a manifest that names a bundle with no
+  digest, or a changed digest stops the call the same way (`pin_mismatch`, `what: "tools"`).
+- A pinned partner keeps the links its pinned definition binds. Its own `links.json` is
+  not read, so it cannot re-point a link to a network the site did not pin. A partner that
+  is not pinned is unchanged.
+- `engine.onPeerDefinition = async ({ url, sha256, pin, manifest, network }) => "allow"
+  | "decline"` lets a site decide in code on the definition that will run. Anything but
+  `"allow"` stops the call the same way, with a `peer_definition_declined` event.
+- The calling site's pins apply at every hop. A partner's own `links.json` pins are not
+  read. With no pin and no hook, nothing changes.
+
+What a pin does not cover: the rest of a partner's `agent-manifest.json` (its `brand`, its
+`allowed_peers` for the next hop, and the `actions` its bridge shares), the partner's
+other files such as its `links.json`, and a link the visitor types or saves for a slot the
+pinned definition leaves unbound. The site's own `allowed_peers` and the visitor's consent
+still apply to those.
 
 Added files:
 
