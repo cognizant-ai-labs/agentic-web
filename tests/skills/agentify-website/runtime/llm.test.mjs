@@ -1,8 +1,8 @@
 // Checks how the skill's runtime puts streamed tool calls together, and that a Gemini
 // thought signature goes back to the model on the call it came with, and that a call
 // with no arguments goes back with "{}". Also checks that a publisher-funded router gets
-// no key and that its refusals reach the visitor, and that a provider's error reply
-// reaches the visitor as a short message.
+// no key and that its refusals reach the visitor, and that a provider's error reply,
+// or an error event inside its stream, reaches the visitor as a short message.
 // Run from the repository root: node --test "tests/**/*.test.mjs"
 // The router, key and signature are fakes behind a stub fetch. No model is called.
 import assert from "node:assert/strict";
@@ -644,6 +644,78 @@ class LlmClientTest {
     ]);
     assert.ok(!JSON.stringify({message: run.error.message, body: run.error.body}).includes(key));
   }
+
+  /**
+   * Answer a model call with HTTP 200 and half an answer, then an error event.
+   *
+   * :param event: The event to send after the half answer.
+   * :param onReadOn: Called when the client reads on after the event.
+   * :return: The response.
+   */
+  static streamError(event, onReadOn = () => {}) {
+    const half = {model: "scripted", choices: [{index: 0, delta: {content: "Sunny in"}}]};
+    const body = `data: ${JSON.stringify(half)}\n\nevent: error\ndata: ${JSON.stringify(event)}\n\n`;
+    const stream = new ReadableStream({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(body)),
+      pull: (controller) => {
+        onReadOn();
+        controller.close();
+      },
+    }, {highWaterMark: 0});
+    return new Response(stream, {status: 200, headers: {"Content-Type": "text/event-stream"}});
+  }
+
+  /**
+   * An error event inside the stream, in Groq's shape, fails the call like an HTTP error
+   * with the status the event names. The half answer before it is not returned, the rest of
+   * the stream is not read, and the visitor's key is in neither the message nor the trace.
+   */
+  static async testErrorInStream() {
+    const key = "sk-test-VISITOR-KEY-0000-1111-2222";
+    const event = (text) => ({
+      error: {
+        message: `Tool call validation failed: ${text}`,
+        type: "invalid_request_error",
+        code: "tool_use_failed",
+        status_code: 400,
+      },
+    });
+    let readOn = 0;
+    const run = await LlmClientTest.callOnce({apiKey: key}, () => LlmClientTest.streamError(event(key), () => readOn += 1));
+    assert.equal(run.error?.name, "ProviderHttpError");
+    assert.equal(readOn, 0);
+    assert.equal(run.error.status, 400);
+    assert.equal(run.error.message,
+      "The AI provider at router.test refused the request (HTTP 400). "
+      + "It said: \"Tool call validation failed: [key removed]\"");
+    assert.deepEqual(run.updates, [
+      {
+        streamChunk: "Sunny in",
+      },
+      {
+        httpStatus: 200,
+        responseText: JSON.stringify(event("[key removed]")),
+      },
+    ]);
+  }
+
+  /**
+   * An event that names no status, as Otari's do, gives a message with no HTTP status. A
+   * status sent as text counts, and "error": null in a chunk is not an error.
+   */
+  static async testErrorInStreamStatus() {
+    const send = (event) => LlmClientTest.callOnce({apiKey: "sk-visitor-0000000000"}, () => LlmClientTest.streamError(event));
+    const otari = await send({
+      error: {message: "An error occurred during streaming", type: "server_error", code: "provider_error"},
+    });
+    assert.equal(otari.error?.message,
+      "The AI provider at router.test stopped with an error. It said: \"An error occurred during streaming\"");
+    const asText = await send({error: {message: "Slow down.", code: "429"}});
+    assert.equal(asText.error?.status, 429);
+    const whole = await LlmClientTest.callOnce({apiKey: "sk-visitor-0000000000"},
+      () => new Response("data: {\"error\": null, \"choices\": [{\"delta\": {\"content\": \"Sunny.\"}, \"finish_reason\": \"stop\"}]}\n\n"));
+    assert.equal(whole.error, null);
+  }
 }
 
 test("Gemini's two calls in one step stay two calls, and the first keeps its signature", LlmClientTest.testGeminiCallsStaySeparate);
@@ -662,3 +734,5 @@ test("a plain router with no key stops before any request", LlmClientTest.testPl
 test("a publisher-funded refusal is shown as written and keeps its status", LlmClientTest.testFundedRefusal);
 test("a provider's JSON error reaches the visitor as a short message", LlmClientTest.testProviderErrorIsShort);
 test("the visitor's key is removed from a provider's error and the trace", LlmClientTest.testKeyIsRemovedFromProviderError);
+test("an error event inside the stream fails the call with the provider's words", LlmClientTest.testErrorInStream);
+test("an error event's status is used only when the event names one", LlmClientTest.testErrorInStreamStatus);
