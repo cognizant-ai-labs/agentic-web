@@ -101,6 +101,18 @@ class SettingsPanelTest {
   }
 
   /**
+   * An older OpenAI key, "sk-" with OpenAI's mark inside, fills in OpenAI. Any other "sk-"
+   * key, such as one for a visitor's own gateway, matches no provider.
+   */
+  static testOlderOpenAiKey() {
+    const provider = providerForApiKey(` sk-${"x".repeat(20)}T3BlbkFJ${"x".repeat(20)} `);
+    assert.equal(provider?.name, "OpenAI");
+    assert.equal(provider.router, "https://api.openai.com/v1");
+
+    assert.equal(providerForApiKey(SettingsPanelTest.fakeKey("sk-")), null);
+  }
+
+  /**
    * The providers the panel knew before still match their keys.
    */
   static testOtherProviders() {
@@ -135,4 +147,5 @@ test("a self-hosted Otari key matches no provider", SettingsPanelTest.testSelfHo
 test("a Google AI Studio key fills in Gemini under the name Google's model list uses", SettingsPanelTest.testGoogleKey);
 test("an AQ. key fills in Google AI Studio", SettingsPanelTest.testNewGoogleKey);
 test("an OpenRouter key fills in OpenRouter", SettingsPanelTest.testOpenRouterKey);
+test("an older OpenAI key fills in OpenAI, and any other sk- key matches no provider", SettingsPanelTest.testOlderOpenAiKey);
 test("the other providers still match their keys", SettingsPanelTest.testOtherProviders);
