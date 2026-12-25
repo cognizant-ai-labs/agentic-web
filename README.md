@@ -80,6 +80,11 @@ The LLM provider, model and key used to answer these questions are chosen by the
 
 See the [Quickstart guide](docs/quickstart.md) to design an agent network in Neuro SAN Studio, build it into your website with the agentify-website skill, and test it with your own LLM provider API key.
 
+## Cross-site transactions
+
+If your site writes on another site — a booking, an order, a dispatch — see
+[Cross-site actions](docs/transactions.md) for idempotency, unknown outcomes and receipts.
+
 ## Agentifying an existing website
 
 ### Existing website
