@@ -81,6 +81,9 @@ Things to know:
   URL to the EU address yourself.
 - **Pick a chat model that makes tool calls.** `GET /api/v1/models` lists every model.
   Look for `"type": "chat"` and `tools` in `supported_parameters`.
+- **Traces.** On sites with the current runtime, each agent's part of a chat is one session
+  in Otari's Traces, named `<site host>:<agent>:<chat ID>`. Agents of one chat share the
+  chat ID. New chat, or loading the page again, starts new sessions.
 - **Some models fail on every request.** With `alibaba/qwen3-14b` and
   `alibaba/qwen3-30b-a3b`, every chat fails with
   `... refused the request (HTTP 400). It said: "This model's maximum context length is 40960 tokens."`

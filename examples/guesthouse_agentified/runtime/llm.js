@@ -5,6 +5,9 @@ import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
 import { ProviderHttpError } from "./provider-http-error.js";
 
+// Hosted Otari's API, US and EU.
+const OTARI_HOSTS = ["api.otari.ai", "eu.api.otari.ai"];
+
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url || "?"; }
 }
@@ -65,8 +68,9 @@ export class LlmClient {
 
   // messages: [{role, content, tool_calls?, tool_call_id?, name?}]
   // tools: [{type:'function', function:{name, description, parameters}}]
+  // conversation: the name of the conversation the messages belong to, for Otari
   // onContentDelta: (text) => void  — streamed natural-language tokens
-  async chat({ model, messages, tools, origin, parentSpan, onContentDelta, signal }) {
+  async chat({ model, messages, tools, origin, conversation, parentSpan, onContentDelta, signal }) {
     model = normalizeModelName(model);
     // A real (non-mock) router with no API key: refuse rather than forward the
     // placeholder "demo" to a live provider (which returns a confusing 401). This
@@ -123,6 +127,12 @@ export class LlmClient {
       };
       if (hostOf(this.baseUrl) === "api.anthropic.com") {
         headers["anthropic-dangerous-direct-browser-access"] = "true";
+      }
+      // Otari shows the calls that name one conversation as one session in its Traces.
+      // Never send this to another provider: one that does not list the header for CORS,
+      // such as OpenRouter, would make the browser refuse the whole call.
+      if (conversation && OTARI_HOSTS.includes(hostOf(this.baseUrl))) {
+        headers["Otari-Conversation-Id"] = conversation;
       }
       const resp = await fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
