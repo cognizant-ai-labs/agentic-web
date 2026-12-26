@@ -118,6 +118,7 @@ class SlyDataTest {
       baseOrigin: SlyDataTest.PAGE,
       displayOrigin: "127.0.0.1:8080",
       isTop: true,
+      noticeWebsiteAction: () => ({ done() {} }),
       slyData: slyData,
       trace: {
         note: SlyDataTest.ignore,
