@@ -253,7 +253,8 @@ export class PageScripts {
   for (const message of document.querySelectorAll("#ns-msgs .ns-msg")) {
     out.messages.push({
       cls: message.className,
-      text: message.innerText,
+      // Without the hidden speaker that the runtime puts in front of each message.
+      text: message.innerText.replace(/^(You|Assistant):\\s*/, ""),
     });
   }
   for (const frame of document.querySelectorAll("iframe")) {
