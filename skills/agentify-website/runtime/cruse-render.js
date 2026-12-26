@@ -35,14 +35,19 @@ function safeLink(value) {
 }
 
 function inline(el, text) {
-  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[([^\]\n]+)\]\(([^\s)]+)\))/g;
+  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[([^\]\n]+)\]\(([^\s)]+)\)|https?:\/\/[^\s<>"]+)/g;
   let end = 0;
   for (const match of text.matchAll(re)) {
     el.append(document.createTextNode(text.slice(end, match.index)));
-    const token = match[0];
-    if (match[2]) {
-      const href = safeLink(match[3]);
-      const a = node(href ? "a" : "span", match[2]);
+    let token = match[0];
+    if (!match[2] && token.startsWith("http")) {
+      let cut = token.length;
+      while (".,;:!?')]".includes(token[cut - 1])) cut--; // a full stop or bracket after an address is prose
+      token = token.slice(0, cut);
+    }
+    if (match[2] || token.startsWith("http")) {
+      const href = safeLink(match[3] ?? token);
+      const a = node(href ? "a" : "span", match[2] ?? token);
       if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
       el.append(a);
     } else if (token.startsWith("`")) el.append(node("code", token.slice(1, -1)));
@@ -58,7 +63,7 @@ function inline(el, text) {
 export function renderMarkdown(container, text) {
   container.replaceChildren();
   container.classList.add("ns-rich");
-  let list = null, paragraph = null, code = null;
+  let list = null, paragraph = null, code = null, quote = null;
   const lines = String(text || "").split("\n");
   const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((s) => s.trim().replace(/\\\|/g, "|"));
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
@@ -66,10 +71,19 @@ export function renderMarkdown(container, text) {
     if (/^\s*```/.test(line)) {
       if (code) code = null;
       else { const pre = node("pre"); code = node("code"); pre.append(code); container.append(pre); }
-      list = paragraph = null;
+      list = paragraph = quote = null;
       continue;
     }
     if (code) { code.append(document.createTextNode(line + "\n")); continue; }
+    const quoted = line.match(/^\s{0,3}> ?(.*)$/);
+    if (quoted) {
+      if (!quote) { quote = node("blockquote"); container.append(quote); list = paragraph = null; }
+      if (!quoted[1].trim()) { paragraph = null; continue; }
+      if (!paragraph) { paragraph = node("p"); quote.append(paragraph); } else paragraph.append(node("br"));
+      inline(paragraph, quoted[1]);
+      continue;
+    }
+    if (quote) quote = paragraph = null;
     if (!line.trim()) { list = paragraph = null; continue; }
     if (line.includes("|") && lines[lineIndex + 1]?.includes("|")) {
       const columns = cells(line), separators = cells(lines[lineIndex + 1]);
