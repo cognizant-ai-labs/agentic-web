@@ -151,6 +151,13 @@ export class LlmClient {
 
       const routeKind = resp.headers.get("X-Nsdeploy-LLM-Route") || "";
       const result = await this._readSse(resp, onContentDelta, span, signal);
+      // The provider can still fail after its HTTP 200, with an error event in the stream.
+      // What came before it is not an answer.
+      if (result.errorEvent) {
+        const streamError = ProviderHttpError.fromStream(result.errorEvent, this.baseUrl, this.apiKey);
+        this.trace?.update(span, { httpStatus: resp.status, responseText: streamError.body });
+        throw streamError;
+      }
       const respMock = isMockResponse(this.mock, routeKind, result.model);
       this.trace?.end(span, {
         finishReason: result.finishReason,
@@ -194,8 +201,10 @@ export class LlmClient {
     let finishReason = null;
     let usage = null;
     let model = null;
+    let errorEvent = null; // the event with the provider's error, which ends the stream
 
     const handleChunk = (json) => {
+      if (json.error) errorEvent ??= json;
       if (json.model) model = json.model;
       if (json.usage) usage = json.usage;
       const choice = json.choices?.[0];
@@ -242,6 +251,10 @@ export class LlmClient {
             /* ignore malformed keep-alive lines */
           }
         }
+        if (errorEvent) {
+          await cancel();
+          break;
+        }
       }
     } finally {
       signal?.removeEventListener("abort", cancel);
@@ -250,7 +263,7 @@ export class LlmClient {
     // A call with no arguments can arrive as ""; send it back as valid JSON.
     for (const t of toolCalls) if (t && !t.function.arguments.trim()) t.function.arguments = "{}";
 
-    return { content, toolCalls: toolCalls.filter(Boolean), finishReason, usage, model };
+    return { content, toolCalls: toolCalls.filter(Boolean), finishReason, usage, model, errorEvent };
   }
 
   /**
