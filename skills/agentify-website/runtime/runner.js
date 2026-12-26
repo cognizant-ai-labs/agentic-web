@@ -146,6 +146,13 @@ export class DeadlineClock {
     return this.signal.aborted || (this.pausedAt ?? now) >= this.composition.deadline;
   }
 
+  // Stop the message's calls now, with the page's reason, as when the page no longer
+  // wants the message. They stop the way they do at the deadline.
+  stop(reason) {
+    this.stopTimer();
+    if (!this.signal.aborted) this.controller.abort(reason);
+  }
+
   // The message is done. Stop for good, so no timer outlives it.
   end() {
     this.ended = true;

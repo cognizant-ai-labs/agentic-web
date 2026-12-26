@@ -597,7 +597,10 @@ export class Engine {
     return stream;
   }
 
-  async runTurn(userText, { slyData, interaction, _streamToken, _turnControl } = {}) {
+  // A `signal` stops the message when it aborts: its model calls stop with the signal's
+  // reason, the message fails with it, and it adds nothing to the history. Tools and
+  // actions already running finish first, as they do when the message is steered.
+  async runTurn(userText, { slyData, interaction, signal, _streamToken, _turnControl } = {}) {
     if (!this.top) await this.loadTop();
     const runSpan = this.trace.start("run", { origin: hostOf(this.top.base), input: userText, streamToken: _streamToken });
     _turnControl?.attach(this.trace, runSpan);
@@ -612,6 +615,9 @@ export class Engine {
     };
     // The message's model calls, here and in partner networks, stop at its deadline.
     composition.clock = new DeadlineClock(composition);
+    const stop = () => composition.clock.stop(signal.reason);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
     try {
       const ctx = this._makeCtx({
         network: this.top.network,
@@ -629,6 +635,8 @@ export class Engine {
       });
       const message = interactionMessage(userText, interaction);
       const result = await runAgent(ctx, this.top.network.findFrontMan(), message, runSpan, ctx_chain(ctx, this.top));
+      // A message stopped while its last tool ran still gets here, and is not kept either.
+      signal?.throwIfAborted();
       _turnControl?.close();
       result.turnId = runSpan;
       // The page is this network's client, so it gets the fields the front agent sends up.
@@ -650,6 +658,7 @@ export class Engine {
       this.trace.fail(runSpan, err);
       throw err;
     } finally {
+      signal?.removeEventListener("abort", stop);
       composition.clock.end();
     }
   }
