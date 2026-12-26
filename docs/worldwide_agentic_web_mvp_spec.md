@@ -298,6 +298,15 @@ This file provides address resolution for named peer-network references.
 **Optional discovery metadata:** A publisher MAY expose site identity and exported-network metadata under
 `.well-known/nsdeploy/`. These files are not required for this version’s conformance or peer-network execution.
 
+A page of the site MAY point to its manifest from its `<head>`, as feed autodiscovery does, so that a crawler or
+directory that lands on an ordinary page can find the site's networks:
+
+```html
+<link rel="agent-manifest" type="application/json" href="agent-manifest.json">
+```
+
+The `href` resolves like any link, so a manifest in a subfolder works. Runtimes are not required to read this link.
+
 The reference implementation commonly publishes a resolved network definition as `<network>.network.json`. This filename
 is a convention, not an interoperability requirement; runtimes use the location declared in the site manifest.
 
