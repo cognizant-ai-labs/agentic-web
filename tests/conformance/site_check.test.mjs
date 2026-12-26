@@ -996,9 +996,12 @@ class TestSiteCheck {
    */
   static async testSiteActionFormatsPass() {
     const manifest = StubWeb.manifest();
+    // As the template writes it. Without actions.bridge, runtime.reference warns that
+    // partner sites cannot reach the actions.
     manifest.actions = {
       version: 1,
       module: "./site-actions.js",
+      bridge: "./bridge/action-bridge.html",
       agentTools: [
         "find_moorings",
       ],

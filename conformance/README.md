@@ -685,6 +685,7 @@ agent", an INFO next to a WARN. It WARNs when:
 | It would give agents no tool for an action | The manifest offers the action only in lists other than `actions.agentTools`, or gives it there as an object. |
 | Its peer policy would refuse an MCP server an agent lists | `allowed_peers` does not list the server's origin, an open `peer_policy` denies it, or the server is a path, not a full URL. The agent then fails when it runs. The reference runtime doesn't contact a server that only a coded or toolbox tool lists. |
 | A URL changes the network name, as it does for a space, "/", "?", "#" or a non-ASCII letter | Sites carry their own copies of the runtime, and a partner whose runtime compares the name as it appears in the URL cannot reach the network. Use only ASCII letters, digits, "-", "_" and "." in network names. |
+| A partner site's runtime could not reach the site's action bridge | The manifest has `actions` with `version` 1 but no `actions.bridge`, its bridge is on another origin, or neither the bridge page nor the scripts it loads use the runtime's bridge protocol (`nsdeploy-actions-v1`). A partner's runtime then waits 10 seconds and asks its visitor to open the site in a window. The check reads the bridge page and up to 12 scripts as text, never runs them, and says nothing when it can't read or follow one, such as a package from a CDN. It doesn't scan them for API keys. |
 
 ### The page runs the network
 
