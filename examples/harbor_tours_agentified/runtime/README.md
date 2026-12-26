@@ -200,6 +200,10 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   the Provider URL box holds `base_url` clears the box, which means `byok_router`, and
   the model check before Save and start skips a keyed request to `base_url`.
 - `in-use-line.js` says the site pays and shows no key.
+- `ui.js` tells the page when an answer is in the chat: an `ns-answer` event bubbles to
+  `document` from the answer's bubble, with `detail.text` (the text shown),
+  `detail.turnId` and `detail.element` (the bubble, or `null` when only widgets carry the
+  turn). A page that checks answers can listen for it instead of waiting on a timer.
 
 Added files:
 
