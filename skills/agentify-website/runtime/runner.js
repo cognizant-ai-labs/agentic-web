@@ -802,6 +802,8 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
     // A partner context carries this site's step limit (engine.js _makeCtx), so a partner
     // network cannot raise it.
     const maxSteps = Math.min(spec.max_steps || network.config.max_steps || 12, ctx.maxSteps || Infinity);
+    // Each agent keeps messages of its own, so each has a conversation of its own in this chat.
+    const conversation = `${origin}:${agentName}:${ctx.chatId}`;
 
     let finalText = "";
     let answered = false;
@@ -811,7 +813,7 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
       }
       const onContentDelta = isTopFrontMan ? (t) => ctx.onAnswerDelta?.(t) : undefined;
       const attempt = await runModelCallInTime(ctx.composition, isTopFrontMan ? ctx.turnControl : null, (signal) =>
-        llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
+        llm.chat({ model, messages, tools: toolSchemas, origin, conversation, parentSpan: agentSpan, onContentDelta, signal }));
       if (attempt.interrupted) {
         step -= 1; // steering retries the same model step; it is not an agent step
         continue;
