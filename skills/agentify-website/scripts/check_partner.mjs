@@ -409,7 +409,7 @@ export class PartnerCheck {
       this.errors.push(`The network file at ${file.url} does not parse, so a caller refuses to run it: ${error.message}`);
       return null;
     }
-    const network = new AgentNetwork(config, entry.name);
+    const network = new AgentNetwork(config, entry.name, entry.front_man);
     // A caller refuses to run a network with validation errors (runtime/engine.js, _compile).
     for (const message of validateNetwork(network).errors) {
       this.errors.push(`The network file fails the runtime's validation, so a caller refuses to run it: ${message}`);

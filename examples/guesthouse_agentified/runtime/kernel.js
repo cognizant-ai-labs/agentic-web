@@ -204,9 +204,12 @@ function deepClone(v) {
 // --- AgentNetwork (mirrors internals/graph/registry/agent_network.py) --------
 
 export class AgentNetwork {
-  constructor(config, name) {
+  // declaredFrontMan is the manifest entry's front_man (§4.1), checked by validateNetwork.
+  // The run still starts where the kernel finds the front man, as in neuro-san.
+  constructor(config, name, declaredFrontMan) {
     this.config = filterConfig(config);
     this.name = name;
+    this.declaredFrontMan = declaredFrontMan || null;
     this.linkSlots = new Set(Object.keys(this.config.link_slots || {}));
     this.links = { ...(this.config.links || {}) };
     this.linkLabels = { ...(this.config.link_labels || {}) };
@@ -255,6 +258,17 @@ export function validateNetwork(network) {
     ![...network.linkSlots].some((ref) => message.includes(`references missing tool '${ref}'.`))
   );
   const warnings = [];
+  // A declared front man must be an agent of this network, not a coded or toolbox tool,
+  // with the conformance check's wording (spec §3.1).
+  const front = network.declaredFrontMan;
+  if (front) {
+    const kind = classify_tool(network.config, front);
+    if (kind === "coded" || kind === "toolbox") {
+      errors.push(`front_man "${front}" is a ${kind} tool, not an agent.`);
+    } else if (kind !== "agent") {
+      errors.push(`front_man "${front}" is not an agent in the network.`);
+    }
+  }
 
   // The externals/mcps list (for the trace's cross-origin permission view) is a
   // browser-side concern, scanned here.
