@@ -200,6 +200,10 @@ in `agent-manifest.json` (ignored when `mock` is true). Then:
   the Provider URL box holds `base_url` clears the box, which means `byok_router`, and
   the model check before Save and start skips a keyed request to `base_url`.
 - `in-use-line.js` says the site pays and shows no key.
+- `byok.js` and `ui.js` stop using a setup's key once "Delete setup" removes it. Deleting
+  the setup also removes its key from the tab's session storage, where Save and start and
+  the sign-ins put it. When the page runs with that key, it reloads without it, as Save
+  and start reloads to apply a setup.
 
 Added files:
 
