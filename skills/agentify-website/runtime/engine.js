@@ -442,6 +442,10 @@ export class Engine {
       frontMan: network.findFrontMan(),
       onAnswerDelta: isTop ? (t) => self.onAnswerDelta?.(t) : undefined,
       resolveRemote: (ref, callChain, parentSpan) => self.resolveRemote(ref, callChain || chain, parentSpan, manifest, base),
+      // The same per-hop policy check resolveRemote and resolveMcp make, so runner.js can
+      // refuse a peer before it shows a consent card for it. A relative address is read
+      // against this network's folder, as resolveRemote reads it.
+      assertAllowedPeer: (target) => self._assertAllowedPeer(new URL(target, base).href, manifest),
       resolveMcp: (ref, parentSpan) => self.resolveMcp(ref, parentSpan, slyData, manifest),
       resolveLink: (ref, parentSpan) => self.resolveLink(ref, network, base, parentSpan, composition, manifest),
       requestConsent: (info) => self.requestConsent(info, composition),

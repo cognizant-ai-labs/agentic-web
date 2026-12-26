@@ -154,6 +154,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   also escapes the provider links, the theme's logo address and the log's event names.
 - `mcp.js` does not follow a redirect from an MCP server. The peer policy is checked on
   the server's listed URL only, so the call fails instead of reaching another origin.
+- `engine.js` and `runner.js` check the calling network's `allowed_peers` before the
+  consent card for a partner network or an MCP server's tool list, not after it. A peer
+  the policy refuses fails at once, so the visitor is never asked to approve a contact
+  that cannot happen.
 - `actions.js`, `action-transport.js`, `runner.js`, `engine.js` and `ui.js` carry
   private context for site actions; see "Private context" below.
   `ui.js` also no longer sends nsdeploy's demo `backend_token` with every message.
