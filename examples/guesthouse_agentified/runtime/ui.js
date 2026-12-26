@@ -30,6 +30,7 @@ import { OtariConnect } from "./otari-connect.js";
 import { InUseLine } from "./in-use-line.js";
 import { EnterKey } from "./enter-key.js";
 import { isPublisherFundedRouter } from "./engine.js";
+import { RemoteRegistry } from "./remote.js";
 import { trustedHtml } from "./trusted-types.js";
 
 export const AI_MODEL_SETTINGS_LABEL = "AI model settings";
@@ -790,15 +791,51 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     return { icon: "🧭", label: brand || "" };
   };
   const localHost = location.host;
-  const nodeMeta = new Map(); // host -> {label, role, icon, kind, origin, address}
-  const nodeStatus = new Map(); // host -> idle|active|done
+  // One card for this page, one for each partner network and one for each MCP server's host.
+  // A partner network's card is keyed as the engine keys the network's session
+  // (RemoteRegistry.peerOf): by the folder it is served from and its name. So two networks
+  // on one host get a card each. This page's card and the others are keyed by host.
+  const nodeMeta = new Map(); // card key -> {label, role, icon, kind, origin, address, host, folder, network}
+  const nodeStatus = new Map(); // card key -> idle|active|done
   // A partner's address is its host and path, such as localhost:8081/marrow_point_harbor_tours,
   // so the visitor sees which network on that host works for them.
   const addressOf = (u) => u.host + u.pathname.replace(/\/+$/, "");
   const networkNameOf = (u) => u.pathname.split("/").filter(Boolean).pop() || u.host;
+  // The partner network a partner address points to, read against base, the folder of the
+  // network that lists it: its card key, folder, name and address. Null if they make no URL.
+  const partnerAt = (ref, base) => {
+    try {
+      const { folder, name, key } = RemoteRegistry.peerOf(ref, base);
+      return { key, folder, network: name, address: addressOf(new URL(ref, `${base}/`)) };
+    } catch {
+      return null;
+    }
+  };
+  // The partner network a remote_call span calls. Its folder is where its manifest was read.
+  const calledBy = (span) => {
+    try {
+      const folder = new URL("./", span.fetchedUrls.manifest).href.replace(/\/$/, "");
+      return partnerAt(encodeURIComponent(span.network), folder);
+    } catch {
+      return null;
+    }
+  };
+  // The partner network whose run a span is part of: the one the nearest remote_call above it
+  // calls. Null for a span of this page's own network.
+  const runningIn = (span) => {
+    for (let s = trace.spans.get(span.parent); s; s = trace.spans.get(s.parent)) {
+      if (s.kind === "remote_call") return calledBy(s);
+    }
+    return null;
+  };
+  // The partner network a remote_fetch or remote_call span is for. A fetch's address is read
+  // against the folder of the network that lists it, as Engine.resolveRemote reads it.
+  const partnerOf = (span) => span.kind === "remote_call"
+    ? calledBy(span)
+    : partnerAt(span.url, runningIn(span)?.folder || engine.top?.base);
   {
     const b = splitBrand(manifest?.brand || net?.name);
-    nodeMeta.set(localHost, { label: b.label || net?.name, role: "your concierge", icon: b.icon, kind: "local" });
+    nodeMeta.set(localHost, { label: b.label || net?.name, role: "your concierge", icon: b.icon, kind: "local", host: localHost });
   }
   const frontSpec = net?.getAgentSpec(net.findFrontMan());
   for (const ref of frontSpec?.tools || []) {
@@ -806,12 +843,16 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     try {
       if (c.kind === "remote") {
         const u = new URL(ref);
+        const partner = partnerAt(ref, engine.top?.base);
         // The same name the consent card uses: this page's link_labels, else the network's.
         const label = net.linkLabels?.[ref] || networkNameOf(u);
-        if (!nodeMeta.has(u.host)) nodeMeta.set(u.host, { label: label, role: "partner network", icon: "🏢", kind: "remote", origin: u.origin, address: addressOf(u) });
+        if (partner && u.host !== localHost && !nodeMeta.has(partner.key)) {
+          nodeMeta.set(partner.key, { label: label, role: "partner network", icon: "🏢", kind: "remote", origin: u.origin,
+            address: partner.address, host: u.host, folder: partner.folder, network: partner.network });
+        }
       } else if (c.kind === "mcp") {
         const u = new URL(typeof ref === "string" ? ref : ref.url);
-        if (!nodeMeta.has(u.host)) nodeMeta.set(u.host, { label: "Destination service", role: "hosted MCP server", icon: "🌐", kind: "mcp", origin: u.origin, address: addressOf(u) });
+        if (!nodeMeta.has(u.host)) nodeMeta.set(u.host, { label: "Destination service", role: "hosted MCP server", icon: "🌐", kind: "mcp", origin: u.origin, address: addressOf(u), host: u.host });
       }
     } catch {}
   }
@@ -819,14 +860,14 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   const anodesEl = root.querySelector("#ns-anodes");
   const statusEl = root.querySelector("#ns-status");
   const statusText = root.querySelector("#ns-status-text");
-  const labelOf = (host) => nodeMeta.get(host)?.label || host;
-  const ensureRemoteNode = (host, { brand = "", network = "", url = "" } = {}) => {
+  const labelOf = (key) => nodeMeta.get(key)?.label || key;
+  // The card of a partner host, or of one network on it when partner is given, made if missing.
+  const ensureRemoteNode = (host, { partner = null, brand = "", network = "" } = {}) => {
     if (!host || host === localHost) return null;
-    let address = "";
-    try { if (url) address = addressOf(new URL(url)); } catch {}
-    let meta = nodeMeta.get(host);
+    const key = partner?.key || host;
+    let meta = nodeMeta.get(key);
     if (!meta) {
-      const display = brand || network || host;
+      const display = brand || network || partner?.network || host;
       const b = splitBrand(display);
       meta = {
         label: b.label || display,
@@ -834,12 +875,15 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         icon: b.icon || "🏢",
         kind: "remote",
         origin: host.startsWith("http") ? host : `http://${host}`,
-        address: address,
+        address: partner?.address || "",
+        host: host,
+        folder: partner?.folder,
+        network: partner?.network,
       };
-      nodeMeta.set(host, meta);
+      nodeMeta.set(key, meta);
       return meta;
     }
-    if (address && !meta.address) meta.address = address;
+    if (partner?.address && !meta.address) meta.address = partner.address;
     if (brand || network) {
       const b = splitBrand(brand || network);
       meta.label = b.label || network || meta.label;
@@ -850,8 +894,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
 
   function renderANodes() {
     anodesEl.replaceChildren();
-    for (const [host, meta] of nodeMeta) {
-      const st = nodeStatus.get(host) || "idle";
+    for (const [key, meta] of nodeMeta) {
+      const st = nodeStatus.get(key) || "idle";
       const el = document.createElement("div");
       el.className = "ns-anode " + st;
       // A break after each "/" and "_" lets a long address wrap between its words.
@@ -861,7 +905,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       el.innerHTML = trustedHtml(`<span class="ns-aicon">${escapeHtml(meta.icon)}</span>` +
         `<div class="ns-ameta"><div class="ns-aname">${escapeHtml(meta.label)}</div><div class="ns-arole">${escapeHtml(meta.role)}</div>${address}</div>` +
         `<span class="ns-adot" title="${escapeHtml(st)}"></span>`);
-      el.addEventListener("click", () => openInspector(host));
+      el.addEventListener("click", () => openInspector(key));
       anodesEl.appendChild(el);
     }
   }
@@ -874,11 +918,36 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
   // is then updated from that already-fetched metadata (see the remote_fetch "end"
   // handler below).
 
-  const setActive = (host, busyText) => {
+  const setActive = (key, busyText) => {
     for (const k of nodeStatus.keys()) if (nodeStatus.get(k) === "active") nodeStatus.set(k, "done");
-    if (host && host !== localHost) ensureRemoteNode(host);
-    if (host && nodeMeta.has(host)) nodeStatus.set(host, "active");
+    if (key && nodeMeta.has(key)) nodeStatus.set(key, "active");
     if (busyText) { statusText.textContent = busyText; statusEl.classList.add("busy"); }
+    renderANodes();
+  };
+  // Make or update the card of the partner network a fetch or call is for, and return its
+  // key. A network on this page's host has no card of its own, so its key is the host.
+  const partnerCard = (ev, fields) => {
+    const partner = partnerOf(ev);
+    const meta = ensureRemoteNode(ev.peerOrigin, { partner, ...fields });
+    return meta && partner ? partner.key : ev.peerOrigin;
+  };
+  // The card of what a span runs in: its partner network's, else that of the host it names.
+  const runCard = (ev) => {
+    const key = runningIn(ev)?.key;
+    return key && nodeMeta.has(key) ? key : ev.origin;
+  };
+  // A link typed in the chat shows a card for its host while the engine checks it (see
+  // engine.onLinkRequired below). The engine's "link" note names the network the link
+  // reached: that card becomes the network's, or goes if the network has a card already.
+  const linkReached = (target) => {
+    const partner = partnerAt(target, engine.top?.base);
+    const typed = partner && nodeMeta.get(new URL(partner.folder).host);
+    if (!typed?.linked) return;
+    nodeMeta.delete(typed.host);
+    nodeStatus.delete(typed.host);
+    if (!nodeMeta.has(partner.key)) {
+      nodeMeta.set(partner.key, { ...typed, linked: false, address: partner.address, folder: partner.folder, network: partner.network });
+    }
     renderANodes();
   };
 
@@ -887,25 +956,33 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     if (ev.phase === "start") {
       switch (ev.kind) {
         case "run": for (const k of nodeStatus.keys()) nodeStatus.set(k, "idle"); setActive(localHost, "Planning your trip…"); break;
-        case "remote_fetch":
-          ensureRemoteNode(ev.peerOrigin, { network: ev.network, url: ev.url });
-          setActive(ev.peerOrigin, `Loading ${labelOf(ev.peerOrigin)}…`);
+        case "remote_fetch": {
+          const key = partnerCard(ev, { network: ev.network });
+          setActive(key, `Loading ${labelOf(key)}…`);
           break;
-        case "remote_call":
-          ensureRemoteNode(ev.peerOrigin, { brand: ev.brand, network: ev.network });
-          setActive(ev.peerOrigin, `Contacting ${labelOf(ev.peerOrigin)}…`);
+        }
+        case "remote_call": {
+          const key = partnerCard(ev, { brand: ev.brand, network: ev.network });
+          setActive(key, `Contacting ${labelOf(key)}…`);
           break;
-        case "mcp_call": setActive(ev.peerOrigin, `Asking ${labelOf(ev.peerOrigin)}…`); break;
-        case "rest_call": statusText.textContent = `Checking ${labelOf(ev.origin)} systems…`; break;
+        }
+        case "mcp_call":
+          ensureRemoteNode(ev.peerOrigin);
+          setActive(ev.peerOrigin, `Asking ${labelOf(ev.peerOrigin)}…`);
+          break;
+        case "rest_call": statusText.textContent = `Checking ${labelOf(runCard(ev))} systems…`; break;
         case "tool_call": statusText.textContent = `Running ${ev.tool}…`; break;
-        case "model_call": if (nodeMeta.has(ev.origin)) setActive(ev.origin, ev.origin === localHost ? "Thinking…" : undefined); break;
+        case "model_call": {
+          const key = runCard(ev);
+          if (nodeMeta.has(key)) setActive(key, key === localHost ? "Thinking…" : undefined);
+          break;
+        }
         default: break;
       }
     } else if (ev.phase === "end" && ev.kind === "remote_fetch") {
       // The peer was just fetched (after the user consented). Upgrade its label
       // from the now-available published brand — no pre-consent network call.
-      const host = ev.peerOrigin;
-      const meta = ensureRemoteNode(host, { brand: ev.brand, network: ev.network });
+      const meta = ensureRemoteNode(ev.peerOrigin, { partner: partnerOf(ev), brand: ev.brand, network: ev.network });
       if (meta) {
         if (ev.brand) {
           const b = splitBrand(ev.brand);
@@ -915,10 +992,14 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         renderANodes();
       }
     } else if (ev.phase === "end" && ev.kind === "run") {
+      // A stand-in still here reached no network: its link failed or was never checked.
+      for (const [k, meta] of nodeMeta) if (meta.linked) { nodeMeta.delete(k); nodeStatus.delete(k); }
       for (const k of nodeStatus.keys()) if (nodeStatus.get(k) === "active") nodeStatus.set(k, "done");
       statusEl.classList.remove("busy");
       statusText.textContent = "Done — see your answer on the left.";
       renderANodes();
+    } else if (ev.phase === "note" && ev.kind === "link") {
+      linkReached(ev.target);
     }
   });
 
@@ -945,8 +1026,10 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       try { host = new URL(target).host; } catch {}
       if (!host) { input.setCustomValidity("Enter a complete http:// or https:// URL."); input.reportValidity(); return; }
       input.setCustomValidity("");
-      if (!nodeMeta.has(host)) {
-        nodeMeta.set(host, { label: host, role: "linked partner network", icon: "🏢", kind: "remote", origin: new URL(target).origin });
+      // Until the engine has checked the link, a card for its host stands in for the
+      // network (see linkReached). A host that has a card needs no stand-in.
+      if (![...nodeMeta.values()].some((meta) => meta.host === host)) {
+        nodeMeta.set(host, { label: host, role: "linked partner network", icon: "🏢", kind: "remote", origin: new URL(target).origin, host: host, linked: true });
         renderANodes();
       }
       form.innerHTML = trustedHtml(`<div class="ns-consent-done">Linked to ${escapeHtml(host)}. Validating…</div>`);
@@ -1065,17 +1148,27 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     }
   }
 
-  function openInspector(host) {
-    const meta = nodeMeta.get(host);
+  function openInspector(key) {
+    const meta = nodeMeta.get(key);
     if (!meta) return;
+    const host = meta.host || key;
     let instructions = "";
     if (meta.kind === "local") {
       instructions = net.getAgentSpec(net.findFrontMan())?.instructions?.trim() || "";
-    } else {
-      const sess = [...(engine.registry?.cache?.values() || [])].find((s) => { try { return new URL(s.base).host === host; } catch { return false; } });
+    } else if (meta.kind !== "mcp") {
+      const sess = meta.network
+        ? engine.registry?.get(meta.folder, meta.network)
+        : [...(engine.registry?.cache?.values() || [])].find((s) => { try { return new URL(s.base).host === host; } catch { return false; } });
       if (sess) instructions = sess.network.getAgentSpec(sess.network.findFrontMan())?.instructions?.trim() || "";
     }
-    const acts = trace.events.filter((ev) => ev.phase !== "update" && (ev.origin === host || ev.peerOrigin === host)).map(friendlyActivity).filter(Boolean);
+    // A partner network's card leaves out what another network on its host did, and an MCP
+    // server's card lists only the calls to it.
+    const ownEvent = (ev) => meta.kind === "mcp"
+      ? ev.kind === "mcp_call"
+      : !meta.network || (ev.kind === "remote_fetch" || ev.kind === "remote_call" ? partnerOf(ev) : runningIn(ev))?.key === key;
+    const acts = trace.events
+      .filter((ev) => ev.phase !== "update" && (ev.origin === host || ev.peerOrigin === host) && ownEvent(ev))
+      .map(friendlyActivity).filter(Boolean);
     modalCard.innerHTML = trustedHtml(
       `<button class="ns-modal-close" title="Close">×</button>` +
       `<h4>${escapeHtml(meta.icon)} ${escapeHtml(meta.label)}</h4>` +
