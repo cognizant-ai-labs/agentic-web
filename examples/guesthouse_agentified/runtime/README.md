@@ -171,6 +171,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   calls tools on every step until its steps run out fails, instead of giving an empty
   answer. The LangChain runner (`?runner=langchain`) still gives the empty answer: its
   loop is in the prebuilt `generated/agent-runner.bundle.js`.
+- `action-transport.js` records why a partner's action bridge did not answer in a hidden
+  frame before it asks the visitor for a window, as a discovery issue and a console
+  warning. "Agents working for you" then shows the reason even when the window is blocked
+  or closed.
 
 Private context. A value such as a booking code can go to the visitor without any model
 seeing it, as neuro-san's sly_data does. No model request ever holds sly_data.

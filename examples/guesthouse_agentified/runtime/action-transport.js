@@ -157,7 +157,13 @@ async function discoverRemoteActions(registry, scope, url, brand) {
   const registered = [];
   try {
     try { await client.connect(); }
-    catch { await client.connect(true); } // explicit user-opened fallback for framing restrictions
+    catch (error) {
+      // Say why a window is being asked for, so a blocked or closed window still leaves a reason.
+      const issue = { page: "Remote action bridge", reason: `${error.message} The bridge did not answer in a frame, so a window was requested.` };
+      registry.discoveryIssues.push({ ...scope, ...issue });
+      console.warn("Action discovery:", issue);
+      await client.connect(true); // explicit user-opened fallback for framing restrictions
+    }
     const catalog = await client.request("catalog");
     if (!Array.isArray(catalog) || catalog.length > 100) throw new Error("Invalid remote action catalog.");
     if (!catalog.length) registry.discoveryIssues.push({ ...scope, page: "Remote action bridge", reason: "No actions exposed to this caller. Check the remote site's action sources and callerOrigins; host-page forms are local only." });
