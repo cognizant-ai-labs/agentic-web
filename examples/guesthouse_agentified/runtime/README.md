@@ -88,6 +88,24 @@ Edited files. Each one has a line near its top saying that it was changed:
   `localhost:8081/marrow_point_harbor_tours`, not only its host. Before the first call it
   names the partner from `link_labels`, as the consent card does. The Enter that confirms
   Japanese, Chinese or Korean input does not send the message (`enter-key.js`).
+- `ui.js` helps keyboard and screen reader users follow the chat. The message list is a
+  `log`, an error message is an `alert`, and one hidden `status` line that stays in the
+  page carries the progress text of a turn. Each card under "Agents working for you" is
+  a button whose text includes the agent's state. A chat form or choice card takes focus
+  before it disables its controls. The consent card for a partner call is a named group.
+  It takes focus on its title, unless the visitor is typing in the page's own form. An
+  answer from the card puts focus back in the chat. While this card or the card for a
+  partner's window waits, the status line is empty. The card for a partner's window is
+  a named group too, and takes and returns focus the same way. The details of an agent
+  card are a modal dialog, named by its heading: it takes focus on its Close button,
+  makes the page behind it inert, closes on Escape, and gives focus back to the card. A
+  waiting card closes it. While the details are open, a status region inside them carries
+  the turn's status, says that a reply arrived, and repeats an error. Developer log rows with detail are `details` elements, an error
+  in the log keeps the row's text color, and the Developer button reports whether it is
+  pressed. A multi-choice field is a `fieldset` with a `legend`, and a submitted card
+  dims its fields, not its text. A settings message about the key or the model marks
+  that field invalid and describes it. Each message starts with a hidden "You:" or
+  "Assistant:", and the chat input has a hidden label.
 - `action-transport.js` opens the confirmation dialog with focus on its heading, so a
   stray Enter cannot confirm an action. Closing the dialog puts focus back where it was.
   It lets the chat ask before a partner's window opens (`setActionWindowPrompt`). An
