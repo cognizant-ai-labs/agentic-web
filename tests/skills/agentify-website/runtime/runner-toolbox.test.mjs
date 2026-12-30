@@ -286,6 +286,7 @@ class RunnerToolboxTest {
       history: [],
       llm: model,
       confirmWebsiteActions: confirm,
+      noticeWebsiteAction: () => ({ done() {} }),
     };
   }
 
@@ -522,6 +523,7 @@ class RunnerToolboxTest {
       isTop: false,
       frontMan: network.findFrontMan(),
       confirmWebsiteActions: RunnerToolboxTest.approve,
+      noticeWebsiteAction: () => ({ done() {} }),
     };
     assert.deepEqual((await RunnerToolboxTest.tools(partner, "booking_agent")).names, []);
     assert.deepEqual(RunnerToolboxTest.skips(trace), [
@@ -598,6 +600,7 @@ class RunnerToolboxTest {
       isTop: false,
       frontMan: network.findFrontMan(),
       confirmWebsiteActions: RunnerToolboxTest.approve,
+      noticeWebsiteAction: () => ({ done() {} }),
     };
     assert.deepEqual((await RunnerToolboxTest.tools(partner, "front")).names, [
       "order_agent",
@@ -692,6 +695,37 @@ class RunnerToolboxTest {
       assert.ok(call.messages[0].content.includes(RunnerToolboxTest.NOTE));
     }
   }
+
+  /**
+   * A write is shown, with its site and arguments, before it runs, and then its outcome.
+   * Without the page's notice it is not a tool at all (spec 3.1).
+   */
+  static async testWriteIsShownFirst() {
+    const seen = [];
+    const ctx = RunnerToolboxTest.context(RunnerToolboxTest.toolboxConfig(),
+      RunnerToolboxTest.handoffModel("website_add_to_cart", { pizza: "Margherita", quantity: 2 }),
+      RunnerToolboxTest.approve, RunnerToolboxTest.ACTIONS);
+    ctx.noticeWebsiteAction = (item) => {
+      seen.push({ item: item, ranBefore: RunnerToolboxTest.calls.length });
+      return { done: (receipt) => seen.push({ status: receipt?.status }) };
+    };
+    RunnerToolboxTest.reset();
+    await runAgent(ctx, "front", "Add two Margheritas.", null, []);
+    assert.equal(RunnerToolboxTest.calls.length, 1);
+    assert.equal(seen[0].ranBefore, 0, "The write ran before it was shown.");
+    assert.deepEqual(seen[0].item, {
+      action: "add_to_cart",
+      origin: new URL(RunnerToolboxTest.BASE).origin,
+      effect: "write",
+      arguments: { pizza: "Margherita", quantity: 2 },
+    });
+    assert.equal(seen[1].status, "succeeded");
+
+    delete ctx.noticeWebsiteAction;
+    const tools = await RunnerToolboxTest.tools(ctx, "order_agent");
+    assert.ok(!tools.names.includes("website_add_to_cart"), "An unseen write was still offered.");
+    assert.ok(tools.names.includes("website_place_order"));
+  }
 }
 
 test("a toolbox network passes the runtime's validation", RunnerToolboxTest.testValidates);
@@ -704,3 +738,4 @@ test("an older partner network file keeps the actions its bridge shares", Runner
 test("bad toolbox agents are left out with a note; REST ones keep their kind", RunnerToolboxTest.testBadAgentsLeftOut);
 test("the website-tools note reaches only agents that have website tools", RunnerToolboxTest.testNoteOnlyWhereToolsAre);
 test("in an older network file every agent gets the website-tools note", RunnerToolboxTest.testOldNetworkNoteEverywhere);
+test("a write is shown before it runs, and is no tool without the notice", RunnerToolboxTest.testWriteIsShownFirst);

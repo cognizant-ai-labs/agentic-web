@@ -123,6 +123,7 @@ export class SiteHarness {
       history: [],
       llm: model,
       confirmWebsiteActions: confirm,
+      noticeWebsiteAction: () => ({ done() {} }),
     };
   }
 

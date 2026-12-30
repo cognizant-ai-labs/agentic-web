@@ -86,7 +86,7 @@ export async function boot(rootSelector = "#app", opts = {}) {
     // the visitor submits are always reviewed first.
     const directTools = !!manifest?.actions?.agentTools?.length;
     const reviewed = directTools
-      ? "You confirm actions that cannot be undone before they run. Other actions run right away."
+      ? "You confirm actions that cannot be undone before they run. Other actions run right away, and changes to this page are shown in the chat."
       : "Actions run after you review and confirm them. Server responses appear as receipts.";
     const update = () => {
       const actions = engine.actions.catalog({ base: engine.top.base, network: engine.top.network.name });

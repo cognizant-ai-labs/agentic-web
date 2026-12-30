@@ -31,6 +31,7 @@ import { InUseLine } from "./in-use-line.js";
 import { EnterKey } from "./enter-key.js";
 import { isPublisherFundedRouter } from "./engine.js";
 import { trustedHtml } from "./trusted-types.js";
+import { ActionNotice } from "./action-notice.js";
 
 export const AI_MODEL_SETTINGS_LABEL = "AI model settings";
 export const API_KEY_HELP_URL = "https://ai.google.dev/gemini-api/docs/api-key";
@@ -236,6 +237,8 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-msg{max-width:85%;padding:8px 12px;border-radius:var(--ns-radius,12px);white-space:pre-wrap;line-height:1.4}
 .ns-msg.user{align-self:flex-end;background:var(--ns-user-bg,var(--ns-primary,#2563eb));color:var(--ns-user-fg,#fff)}
 .ns-msg.bot{align-self:flex-start;background:var(--ns-msgbg,#f1f3f5)}
+.ns-action-notice{font-size:12px;border:1px solid var(--ns-border,#c8c8c8)}
+.ns-action-notice pre{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ns-turn-status{display:flex;align-items:center;gap:8px;max-width:min(85%,680px);min-width:0;white-space:normal;color:var(--ns-muted,#666)}
 .ns-turn-status-spinner{width:12px;height:12px;flex:0 0 12px;border:2px solid var(--ns-primary,#2563eb);border-top-color:transparent;border-radius:50%;animation:ns-spin .8s linear infinite}
 .ns-turn-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
@@ -623,6 +626,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
 
   let activeTurnStream = null;
   engine.onActionConfirm = items => reviewActions(items);
+  engine.onActionNotice = item => ActionNotice.show(msgs, item);
   let actionSubmissionBusy = false;
   const idlePlaceholder = input.getAttribute("placeholder") || "Type a request…";
   function setTurnInputState(active) {

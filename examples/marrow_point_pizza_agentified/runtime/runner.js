@@ -268,6 +268,10 @@ export function websiteToolRefusal(ctx, action) {
   if (action.effect === "irreversible" && typeof ctx.confirmWebsiteActions !== "function") {
     return "irreversible, and the page has no confirmation dialog";
   }
+  // A write needs the page's notice, so it never runs unseen (spec 3.1).
+  if (action.effect === "write" && typeof ctx.noticeWebsiteAction !== "function") {
+    return "a write, and the page has no notice to show it";
+  }
   return "";
 }
 
@@ -571,8 +575,16 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
     // A partner's write is confirmed in the partner's own window, not on this page.
     const confirm = registered.effect === "irreversible" && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
+    // Before a write on this page runs, the page shows the action, its site and its
+    // arguments, and then the outcome (spec 3.1). Irreversible ones ask instead.
+    const notice = registered.effect === "write" && ctx.isTop
+      ? ctx.noticeWebsiteAction({ action: registered.name, origin: new URL(registered.base).origin,
+        effect: registered.effect, arguments: structuredClone(plan[0].args) })
+      : null;
     const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
     const receipt = receipts?.[0];
+    // The notice's outcome, from the receipt; null when nothing ran.
+    notice?.done(receipt || null);
     if (!receipt) return { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
     // What the action wrote to sly_data stays in this network's sly_data. The model gets
     // the receipt without it, and the trace shows only the key names.

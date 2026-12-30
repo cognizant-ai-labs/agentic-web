@@ -114,8 +114,9 @@ Schema tips:
 ## Choose the effect carefully
 
 In the patched runtime, `read` and `write` tools run **immediately, with no dialog**.
-Only `irreversible` opens the confirmation dialog first. The spec asks the runtime to
-show the visitor a write before it runs (section 3.1), so tell the user about this gap.
+Only `irreversible` opens the confirmation dialog first. Before a `write` runs, the chat
+shows the action, the site and the arguments, and then the outcome (spec section 3.1).
+It is a notice, not a question.
 
 | Effect | Use for | Example |
 | --- | --- | --- |

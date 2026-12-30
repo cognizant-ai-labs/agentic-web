@@ -173,6 +173,7 @@ class AgentifiedSiteTest {
       history: [],
       llm: model,
       confirmWebsiteActions: confirm,
+      noticeWebsiteAction: () => ({ done() {} }),
     };
   }
 

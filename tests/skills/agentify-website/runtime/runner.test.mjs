@@ -149,6 +149,7 @@ class WebsiteToolTest {
       displayOrigin: isTop ? "127.0.0.1:8080" : "localhost:8081",
       isTop: isTop,
       confirmWebsiteActions: WebsiteToolTest.approve,
+      noticeWebsiteAction: () => ({ done() {} }),
       trace: {
         note: WebsiteToolTest.ignore,
       },
