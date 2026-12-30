@@ -92,6 +92,9 @@ export const API_KEY_PROVIDERS = [
     router: "https://api.openai.com/v1",
     model: "gpt-5.5",
     keyPrefixes: ["sk-proj-", "sk-svcacct-"],
+    // Older OpenAI keys start with only "sk-", and so do the keys of some other providers
+    // and gateways. The mark after the first 20 characters tells OpenAI's keys apart.
+    keyPattern: /^sk-[A-Za-z0-9]{20}T3BlbkFJ/,
     accessNote: "Billing may be required",
   },
   {
@@ -105,7 +108,8 @@ export const API_KEY_PROVIDERS = [
 ];
 
 // The provider whose longest prefix matches the key, so an Otari EU key finds the EU
-// entry and not the general "otk_" one.
+// entry and not the general "otk_" one. A key that no prefix matches is tried on the
+// providers' key patterns.
 export function providerForApiKey(apiKey) {
   const key = String(apiKey || "").trim();
   let match = null;
@@ -118,7 +122,7 @@ export function providerForApiKey(apiKey) {
       }
     }
   }
-  return match;
+  return match ?? API_KEY_PROVIDERS.find((provider) => provider.keyPattern?.test(key)) ?? null;
 }
 
 // The providers shown as buttons in the settings panel.
