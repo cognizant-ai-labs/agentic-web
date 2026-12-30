@@ -322,6 +322,19 @@ export class Engine {
     try { localStorage.removeItem(this._linkKey(base, networkName, reference)); } catch {}
   }
 
+  // Forget what was bound to these link slots of the page's network, so the next call
+  // asks for a site again. A link published in links.json comes back as published.
+  clearLinks(references) {
+    const network = this.top?.network;
+    if (!network) return;
+    for (const reference of references) {
+      const published = network.config.links?.[reference];
+      if (published) network.links[reference] = published;
+      else delete network.links[reference];
+      this._forgetLink(this.top.base, network.name, reference);
+    }
+  }
+
   async _persistLink(base, networkName, reference, target) {
     try { localStorage.setItem(this._linkKey(base, networkName, reference), target); } catch {}
     if (this.top?.manifest?.deployment?.mode === "static") return;
