@@ -584,6 +584,27 @@ class LlmClientTest {
   }
 
   /**
+   * The funded router's marked 200 refusal is an error with its sentence, not an answer.
+   * Without the funded flag, or without the header, the same reply is read as before.
+   */
+  static async testMarkedRefusal() {
+    const sentence = "Today's free allowance is used up.";
+    const chunk = JSON.stringify({choices: [{index: 0, delta: {content: sentence}, finish_reason: "stop"}]});
+    const reply = (headers) => () => new Response(`data: ${chunk}\n\ndata: [DONE]\n\n`,
+      {status: 200, headers: {"Content-Type": "text/event-stream", ...headers}});
+    const marked = {"X-Nsdeploy-LLM-Refusal": "daily-cap"};
+
+    const refused = await LlmClientTest.callOnce({publisherFunded: true}, reply(marked));
+    assert.equal(refused.error?.message, sentence);
+    assert.deepEqual(refused.updates[0], {httpStatus: 200, refusal: "daily-cap"});
+
+    const plain = await LlmClientTest.callOnce({publisherFunded: true}, reply({}));
+    assert.equal(plain.error, null);
+    const ownKey = await LlmClientTest.callOnce({apiKey: "sk-test-not-a-real-key"}, reply(marked));
+    assert.equal(ownKey.error, null);
+  }
+
+  /**
    * A provider's 429, in OpenAI's error shape.
    */
   static QUOTA_BODY = JSON.stringify({
@@ -660,5 +681,6 @@ test("numbered calls that start out of order come out in index order", LlmClient
 test("a publisher-funded client sends no key", LlmClientTest.testFundedSendsNoKey);
 test("a plain router with no key stops before any request", LlmClientTest.testPlainRouterNeedsKey);
 test("a publisher-funded refusal is shown as written and keeps its status", LlmClientTest.testFundedRefusal);
+test("a publisher-funded router can refuse with a marked 200 reply", LlmClientTest.testMarkedRefusal);
 test("a provider's JSON error reaches the visitor as a short message", LlmClientTest.testProviderErrorIsShort);
 test("the visitor's key is removed from a provider's error and the trace", LlmClientTest.testKeyIsRemovedFromProviderError);

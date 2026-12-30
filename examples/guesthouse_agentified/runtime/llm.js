@@ -148,6 +148,15 @@ export class LlmClient {
         });
         throw httpError;
       }
+      // The router the site pays for may decline with a 2xx chat reply and say so in
+      // X-Nsdeploy-LLM-Refusal. Its sentence reaches the visitor as an error, never as an
+      // agent's answer or a tool result.
+      if (this.publisherFunded && resp.headers.has("X-Nsdeploy-LLM-Refusal")) {
+        this.trace?.update(span, { httpStatus: resp.status, refusal: resp.headers.get("X-Nsdeploy-LLM-Refusal") });
+        const refusal = await this._readSse(resp, null, null, signal);
+        throw new Error(refusal.content.trim().slice(0, 300)
+          || "This site's router declined the call. Add your own key in ⚙ AI model settings.");
+      }
 
       const routeKind = resp.headers.get("X-Nsdeploy-LLM-Route") || "";
       const result = await this._readSse(resp, onContentDelta, span, signal);

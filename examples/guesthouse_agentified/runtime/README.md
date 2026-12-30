@@ -126,7 +126,8 @@ Edited files. Each one has a line near its top saying that it was changed:
   piece with an id already seen joins that call, even when pieces of two calls
   interleave. For a publisher-funded router
   it sends no key, and shows that router's plain-text refusal as written, keeping the
-  HTTP status in the trace (see "Publisher-funded router" below). Any other HTTP error
+  HTTP status in the trace (see "Publisher-funded router" below). A 2xx reply from that
+  router with an `X-Nsdeploy-LLM-Refusal` header is a refusal too. Any other HTTP error
   from a provider reaches the chat as a short message that says what to do, not as the
   provider's raw reply. The trace keeps that reply, and `ui.js` shows it in the
   ⚙ Developer log (`provider-http-error.js`).
