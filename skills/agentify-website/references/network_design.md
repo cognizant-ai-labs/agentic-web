@@ -247,7 +247,9 @@ the only place to say what to ask a partner.
   the MCP server's origin in `allowed_peers`: with the closed policy, the runtime refuses
   every other origin this network asks for.
 - **Python or toolbox tools** (`web_fetch`, `class`, `toolbox`) do not run in a static
-  bundle, except the site's own `website_*` actions. The build fails on them.
+  bundle, except the site's own `website_*` actions and a `toolbox` tool such as
+  `requests_get` with a fixed `args.url`, which the runtime fetches. The build fails on
+  the rest.
 
 ## Sample queries
 

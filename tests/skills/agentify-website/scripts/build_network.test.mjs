@@ -1092,6 +1092,27 @@ class BuildNetworkTest {
   }
 
   /**
+   * A requests_get tool with a fixed args.url runs in the browser runtime (runner.js,
+   * dispatchRest), so it builds and passes --check with no findings.
+   */
+  static async testRequestsGetBuilds() {
+    const folder = await BuildNetworkTest.copyFixture();
+    try {
+      const tool = ",\n        {\n            \"name\": \"price_book\",\n            \"toolbox\": \"requests_get\",\n            \"args\": {\"url\": \"https://desk.example/price-book.json\"},\n            \"function\": {\"description\": \"Read the desk's published price book.\"}\n        }";
+      await BuildNetworkTest.setTools(folder, "[\"https://tours.example/harbor_tours\", \"website_get_desk_state\", \"price_book\"]", tool);
+      const built = BuildNetworkTest.build(folder, []);
+      assert.equal(built.code, 0, built.out);
+      assert.deepEqual(BuildNetworkTest.findings(built.out), []);
+      const checked = BuildNetworkTest.build(folder, ["--check"]);
+      assert.equal(checked.code, 0, checked.out);
+      const network = await BuildNetworkTest.readBuiltNetwork(folder);
+      assert.equal(network.tools.find((entry) => entry.name === "price_book").args.url, "https://desk.example/price-book.json");
+    } finally {
+      await BuildNetworkTest.remove(folder);
+    }
+  }
+
+  /**
    * A toolbox agent defined in the HOCON must name an action in the manifest's agentTools.
    */
   static async testToolboxAgentInAgentTools() {
@@ -1284,7 +1305,8 @@ test("a front agent and a subagent can list the same website action", BuildNetwo
 test("a website_* name whose action is not in agentTools is an error", BuildNetworkTest.testWebsiteToolNotInAgentTools);
 test("a toolbox agent must have its toolbox tool's name", BuildNetworkTest.testToolboxAgentName);
 test("a toolbox agent for the bare action name is an error", BuildNetworkTest.testBareToolboxNameIsAnError);
-test("a toolbox agent must name an action in agentTools", BuildNetworkTest.testToolboxAgentInAgentTools);
+test("a requests_get tool with a fixed url builds and passes --check", BuildNetworkTest.testRequestsGetBuilds);
+test("a toolbox agent must name an action in agentTools",BuildNetworkTest.testToolboxAgentInAgentTools);
 test("an action in agentTools that no agent lists fails and says what to add", BuildNetworkTest.testAgentToolsNotListed);
 test("a front agent whose instructions name the read action must list it", BuildNetworkTest.testFrontNamesItsWebsiteTool);
 test("a front agent may list no website tools", BuildNetworkTest.testFrontWithoutWebsiteTools);
