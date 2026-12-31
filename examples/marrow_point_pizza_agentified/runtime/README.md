@@ -50,7 +50,8 @@ Edited files. Each one has a line near its top saying that it was changed:
   forms and tables in the chat. It stops a partner agent at the step limit `engine.js`
   passes. It checks a partner call's limits before the consent card, so the visitor is
   never asked about a call that would be skipped, and a call the visitor declines does not
-  count.
+  count. The card for a link slot names the network the visitor linked, from `link_labels`
+  or its URL, not the slot's name.
 - `engine.js` passes the page's confirmation dialog to `runner.js`. It also runs a partner
   network on the visitor's model or, when the visitor picked none, on this site's
   front-agent model, and passes this site's step limit, so a partner network cannot choose

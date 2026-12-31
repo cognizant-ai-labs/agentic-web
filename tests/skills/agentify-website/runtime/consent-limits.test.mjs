@@ -377,6 +377,8 @@ class ConsentLimitsTest {
       assert.equal(run.links.length, 1);
       assert.deepEqual(ConsentLimitsTest.skips(run), [], "The linked call was skipped.");
       assert.equal(run.cards.length, 1);
+      // The card names the linked network, not the slot.
+      assert.equal(run.cards[0].peerLabel, FakeSites.PARTNER_TOOL);
       assert.equal(sites.calls("partner_front"), 1);
       assert.equal(run.result.text, "caller_front answer");
       assert.deepEqual(sites.unexpected, []);
