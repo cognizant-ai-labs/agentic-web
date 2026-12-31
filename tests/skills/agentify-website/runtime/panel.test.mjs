@@ -180,6 +180,56 @@ class PanelKeyTest {
       await rm(out, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
     }
   }
+
+  /**
+   * Apply a setup with "Save and start", then delete it with "Delete setup" (#314).
+   * The page reloads without the key: the engine, the key box, the "In use:" line and
+   * the tab's session storage no longer have it.
+   */
+  static async testDeletedSetupLeavesNoKey() {
+    const out = await mkdtemp(path.join(os.tmpdir(), "panel-delete-"));
+    const routers = await PanelKeyTest.routers();
+    let server = null;
+    let chrome = null;
+    let client = null;
+    try {
+      server = await PanelKeyTest.serve(await PanelKeyTest.site(out, routers.base));
+      chrome = new ChromeLauncher(ChromeLauncher.locate(process.env.CHROME), PanelKeyTest.DEVTOOLS_PORT,
+        path.join(out, "profile"), path.join(out, "chrome.log"));
+      await chrome.start();
+      client = await CdpClient.connect(PanelKeyTest.DEVTOOLS_PORT);
+      const {targetId} = await client.send("Target.createTarget", {url: "about:blank"});
+      const {sessionId} = await client.send("Target.attachToTarget", {targetId, flatten: true});
+      await client.send("Page.navigate", {url: `http://127.0.0.1:${PanelKeyTest.SITE_PORT}/`}, sessionId);
+      await PanelKeyTest.waitFor(client, sessionId, PageScripts.ready(), "the runtime to boot");
+      await client.evaluate(sessionId, PageScripts.applySetup(PanelKeyTest.KEY, `${routers.base}/byok/v1`, ""));
+      await PanelKeyTest.waitFor(client, sessionId, PageScripts.keyApplied(PanelKeyTest.KEY), "the reload with the key");
+
+      await client.evaluate(sessionId, `{
+  window.__beforeDelete = true;
+  document.querySelector("#ns-delete-profile").click();
+  true;
+}`);
+      await PanelKeyTest.waitFor(client, sessionId, `!window.__beforeDelete && ${PageScripts.ready()}`, "the reload after Delete setup");
+
+      const after = JSON.parse(await client.evaluate(sessionId, `JSON.stringify({
+  engineKey: window.__nsweb?.engine?.byokKey === ${JSON.stringify(PanelKeyTest.KEY)},
+  keyBox: document.querySelector("#ns-key").value,
+  inUse: document.querySelector("#ns-in-use").textContent,
+  session: ["nsweb-byok-tab-key", "nsweb-byok-key"].map((name) => sessionStorage.getItem(name)),
+})`));
+      assert.equal(after.engineKey, false, "The engine still runs with the deleted setup's key.");
+      assert.equal(after.keyBox, "", "The key box shows the deleted setup's key again.");
+      assert.ok(!after.inUse.includes(PanelKeyTest.KEY.slice(-4)), `"In use:" still reports the deleted key: ${after.inUse}`);
+      assert.deepEqual(after.session, [null, null], "The tab's session storage still holds the deleted key.");
+    } finally {
+      client?.close();
+      await chrome?.stop();
+      server?.kill();
+      routers.server.close();
+      await rm(out, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+    }
+  }
 }
 
 const chromeFound = (() => {
@@ -192,3 +242,6 @@ const chromeFound = (() => {
 test("an unknown key saved in the panel never reaches the publisher-funded router",
   {skip: chromeFound ? false : "Chrome is not installed; set CHROME to its binary to run this check."},
   PanelKeyTest.testUnknownKeyNeverReachesFundedRouter);
+test("a deleted setup's key is gone from the page after the reload",
+  {skip: chromeFound ? false : "Chrome is not installed; set CHROME to its binary to run this check."},
+  PanelKeyTest.testDeletedSetupLeavesNoKey);

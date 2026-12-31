@@ -1,4 +1,5 @@
 // byok.js - persistent browser-side BYOK profile storage.
+// Changed by agentic-web. See README.md in this folder for what changed.
 //
 // Keys never go in URLs. Profiles are stored in localStorage, and on loopback
 // hosts only we mirror them to a host cookie so settings follow nsDeploy across
@@ -56,6 +57,9 @@ export function upsertByokProfile(profile, { select = true } = {}) {
 
 export function deleteByokProfile(id) {
   const store = loadByokStore();
+  const deleted = store.profiles.find((p) => p.id === id);
+  // A deleted setup's key must not stay in use in this tab, or come back on reload.
+  if (deleted?.key && tabHoldsKey(deleted.key)) clearTabByokSetup();
   const profiles = store.profiles.filter((p) => p.id !== id);
   const nextStore = {
     version: VERSION,
@@ -139,6 +143,15 @@ function clearTabByokSetup() {
   // Each item separately, so one failure does not keep the others.
   for (const name of [TAB_ROUTER_ITEM, TAB_MODEL_ITEM, TAB_KEY_ITEM, LOOSE_KEY_ITEM]) {
     try { sessionStorage.removeItem(name); } catch {}
+  }
+}
+
+// Whether this tab's applied setup or loose key is the given key.
+function tabHoldsKey(key) {
+  try {
+    return sessionStorage.getItem(TAB_KEY_ITEM) === key || sessionStorage.getItem(LOOSE_KEY_ITEM) === key;
+  } catch {
+    return false;
   }
 }
 

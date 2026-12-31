@@ -1469,9 +1469,17 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const id = profileEl.value;
     if (!id) return;
     const oldName = profileStore.profiles.find((p) => p.id === id)?.name || "setup";
+    const inUse = loadTabByokSetup(selectedProfile).key;
     profileStore = deleteByokProfile(id);
     selectedProfile = getSelectedByokProfile(profileStore);
     refreshProfileOptions(profileStore.selectedId);
+    if (inUse && loadTabByokSetup(selectedProfile).key !== inUse) {
+      // The page runs with the deleted setup's key. Start it again without that key,
+      // as Save and start reloads to apply a setup.
+      setProfileHint(`Deleted setup "${oldName}". Reloading...`);
+      location.reload();
+      return;
+    }
     setProfileHint(`Deleted setup "${oldName}".`);
   });
   refreshHint();
