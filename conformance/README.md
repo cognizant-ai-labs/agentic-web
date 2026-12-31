@@ -686,6 +686,12 @@ agent", an INFO next to a WARN. It WARNs when:
 | Its peer policy would refuse an MCP server an agent lists | `allowed_peers` does not list the server's origin, an open `peer_policy` denies it, or the server is a path, not a full URL. The agent then fails when it runs. The reference runtime doesn't contact a server that only a coded or toolbox tool lists. |
 | A URL changes the network name, as it does for a space, "/", "?", "#" or a non-ASCII letter | Sites carry their own copies of the runtime, and a partner whose runtime compares the name as it appears in the URL cannot reach the network. Use only ASCII letters, digits, "-", "_" and "." in network names. |
 
+The first WARN matters most. A network that PASSes with "would refuse to load" is one a
+partner on the current runtime can't call: its runtime refuses the network before any
+model call, so the partner gets nothing back. R1 isn't a spec rule, so the check can't fail
+it: the most common cause, a site action name, is one the spec doesn't define. Fix it before
+you rely on partners calling you.
+
 ### The page runs the network
 
 `page.runs` passes when a model request carries the instructions of an agent of a
