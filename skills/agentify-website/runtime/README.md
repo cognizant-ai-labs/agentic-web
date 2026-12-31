@@ -171,6 +171,10 @@ Edited files. Each one has a line near its top saying that it was changed:
   calls tools on every step until its steps run out fails, instead of giving an empty
   answer. The LangChain runner (`?runner=langchain`) still gives the empty answer: its
   loop is in the prebuilt `generated/agent-runner.bundle.js`.
+- `engine.js` and `runner.js` let a page stop a message it no longer wants:
+  `runTurn()` and `streamTurn()` take a `signal`. When it aborts, the message's model
+  calls stop with its reason, on this site and in a partner network, the message fails
+  with it, and it adds nothing to the history. Tools and actions already running finish.
 
 Private context. A value such as a booking code can go to the visitor without any model
 seeing it, as neuro-san's sly_data does. No model request ever holds sly_data.
