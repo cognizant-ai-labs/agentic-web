@@ -231,6 +231,10 @@ Added files:
   puts in its own HTML, cleans a model's HTML with `renderSafeHtml`, keeps the pages it
   parses with `DOMParser` out of the live page, and loads no script but its own sandbox
   worker.
+- `ui.js` names the tool on a `tool` step. `runner.js` records each tool an agent calls
+  as a `tool` step, and the ⚙ Developer log, the status line and the activity list looked
+  only for `tool_call`, which `sandbox.js` records for a coded tool. A `tool` step showed
+  as "TOOL" with no name.
 
 Protocol name: `nsdeploy`. Use it for `<protocol_name>` in `agent-manifest.json`. It
 names the discovery files, such as `.well-known/nsdeploy.json`, that nsdeploy's tools read.
