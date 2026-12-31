@@ -27,6 +27,56 @@ export function argsToText(args) {
   return JSON.stringify(args);
 }
 
+// The argument argsToText reads as an agent's request, in the order it looks for them.
+const REQUEST_KEYS = ["request", "input", "input_string"];
+
+// JSON as Python's json.dumps writes it, with a space after each comma and colon.
+function pythonJson(value) {
+  if (Array.isArray(value)) return `[${value.map(pythonJson).join(", ")}]`;
+  if (value && typeof value === "object") return `{${Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}: ${pythonJson(v)}`).join(", ")}}`;
+  return JSON.stringify(value);
+}
+
+// neuro-san's ArgumentAssigner: one argument's value as the sentence states it. The value's
+// own shape decides, not the declared type, so a lone string sent for a list, or a number
+// sent for an object, is written as it is instead of failing. As there, a list's items and
+// a value with no declared type are written plainly, and only a declared string is quoted.
+function argumentValueText(value, type) {
+  if (Array.isArray(value)) return value.map((item) => argumentValueText(item)).join(", ");
+  if (value && typeof value === "object") return pythonJson(value).slice(1, -1);
+  if (type === "string") return `'${value}'`;
+  return String(value);
+}
+
+/**
+ * The text an agent gets when another agent calls it as a tool. neuro-san gives the called
+ * agent every argument its function declares, one sentence each ("The priority is
+ * 'cheapest'.", ArgumentAssigner in BranchActivation). Here the request text comes first,
+ * unchanged, so an agent called with only a request reads what it always did; each other
+ * argument follows as neuro-san writes it. As there, an argument that is null, or that the
+ * function does not declare, is left out.
+ *
+ * :param args: The calling model's arguments.
+ * :param properties: function.parameters.properties of the called agent, if any.
+ * :return: The text for the called agent.
+ */
+export function agentRequestText(args, properties) {
+  const text = argsToText(args);
+  if (!args || typeof args !== "object") return text;
+  const used = REQUEST_KEYS.find((key) => args[key]);
+  // argsToText sent every argument as JSON already.
+  if (!used) return text;
+  const sentences = [];
+  for (const [name, value] of Object.entries(args)) {
+    if (name === used || value == null) continue;
+    if (properties && Object.keys(properties).length && !Object.hasOwn(properties, name)) continue;
+    const type = properties?.[name]?.type;
+    const verb = type === "array" || Array.isArray(value) ? "are" : "is";
+    sentences.push(`The ${name} ${verb} ${argumentValueText(value, type)}.`);
+  }
+  return [text, ...sentences].join("\n");
+}
+
 export function safeName(s) {
   return s.replace(/[^A-Za-z0-9_]/g, "_").replace(/^_+/, "").slice(0, 60) || "tool";
 }
@@ -586,7 +636,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
   }
 
   if (entry.kind === "agent") {
-    const result = await runAgent(ctx, entry.ref, argsToText(args), parentSpan, chain);
+    const result = await runAgent(ctx, entry.ref, agentRequestText(args, entry.spec?.function?.parameters?.properties), parentSpan, chain);
     if (result.presentation) ctx.presentationOutput?.children?.push(result.presentation);
     return result;
   }
