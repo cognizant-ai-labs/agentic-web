@@ -287,6 +287,8 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
       // within the page's trust boundary and must not produce an approval prompt.
       const host = hostOfUrl(typeof ref === "string" ? ref : ref.url);
       const requiresApproval = requiresThirdPartyApproval(ref, ctx.baseOrigin);
+      // A peer the caller's allowed_peers refuses is refused before its card.
+      ctx.assertAllowedPeer?.(typeof ref === "string" ? ref : ref.url);
       if (requiresApproval) {
         const decision = await ctx.requestConsent?.({
           kind: "mcp", phase: "discover", peerLabel: "Destination service", peerOrigin: host,
@@ -645,8 +647,9 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
     const host = hostOfUrl(entry.url);
     const parsed = parseExternalAgent(entry.url, ctx.baseOrigin);
     const budgetKey = `${parsed.origin}::${parsed.agentName}`;
-    // The limits come before the card, so the visitor is only asked about a call
-    // that will run.
+    // The caller's allowed_peers and the limits come before the card, so the visitor is
+    // only asked about a call that will run.
+    ctx.assertAllowedPeer?.(entry.url);
     const budgetReason = consumeRemoteBudget(ctx.composition, budgetKey);
     if (budgetReason) {
       ctx.trace.note("composition_limit", {
