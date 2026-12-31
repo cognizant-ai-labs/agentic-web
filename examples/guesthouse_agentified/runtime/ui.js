@@ -677,6 +677,13 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       if (!clean) currentBot.remove();
       renderPresentation(msgs, result.presentation, runUserTurn, result.turnId);
       renderPrivateNote(msgs, result.privateData);
+      // The answer is now in the chat. A page that checks answers listens for this on
+      // document, instead of waiting on a timer for the last bubble. element is null when
+      // the answer has no text and only widgets carry the turn.
+      (clean ? currentBot : msgs).dispatchEvent(new CustomEvent("ns-answer", {
+        bubbles: true,
+        detail: { text: clean, turnId: result.turnId, element: clean ? currentBot : null },
+      }));
       requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
     } catch (err) {
       turnStatusController.clear();
