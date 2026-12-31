@@ -2,6 +2,7 @@
 
 import { resolveUrl } from "../skills/agentify-website/runtime/remote.js";
 import { ActionCatalog } from "./action_catalog.mjs";
+import { BridgeScan } from "./bridge_scan.mjs";
 import { Criteria } from "./criteria.mjs";
 import { ManifestRules } from "./manifest_rules.mjs";
 import { NetworkParser } from "./network_parser.mjs";
@@ -1249,6 +1250,61 @@ export class SiteCheck {
     }
     this.groundPerSite();
     this.reportLinksDown();
+    await this.checkBridge(found);
+  }
+
+  /**
+   * Warn, under runtime.reference, when a partner site's reference runtime could not reach
+   * this site's actions through its action bridge. It runs last and never makes the site
+   * DOWN: when the site's time limit runs out, it says nothing. The files it reads are not
+   * agent files, so the secret scan skips them.
+   *
+   * :param found: The found manifest, with base and manifest.
+   */
+  async checkBridge(found) {
+    const actions = found.manifest.actions;
+    // The reference runtime opens a bridge for any actions object, and only version 1 has one.
+    if (actions === null || typeof actions !== "object" || Array.isArray(actions) || actions.version !== 1) {
+      return;
+    }
+    const why = "A partner site's reference runtime waits 10 seconds for it, then asks its visitor to open this site in a window before it can call the actions you share.";
+    const fix = "Use the bridge/action-bridge.html that build_network.mjs copies, which loads runtime/action-bridge.js.";
+    if (typeof actions.bridge !== "string" || !actions.bridge.trim()) {
+      this.report.add("runtime.reference", "warn", `The manifest has actions (version 1) but no actions.bridge, so a partner site's reference runtime finds no bridge page. ${why} ${fix}`);
+      return;
+    }
+    const page = BridgeScan.resolve(actions.bridge, `${found.base}/`);
+    if (page === null || new URL(page).origin !== new URL(`${found.base}/`).origin) {
+      this.report.add("runtime.reference", "warn", `actions.bridge "${actions.bridge}" is not on this site's origin, and the reference runtime loads a bridge only from the site's own origin, so a partner site cannot call the actions you share.`);
+      return;
+    }
+    let answer = "unknown";
+    try {
+      answer = await BridgeScan.scan(page, async (url) => {
+        const file = await this.fetcher.get(url);
+        this.hintFiles.add(file);
+        return {
+          ok: file.status === 200 && !file.tooLarge && typeof file.text === "string",
+          url: file.url,
+          text: file.text || "",
+        };
+      });
+    } catch (error) {
+      if (!PublicFetch.isOutOfTime(error)) {
+        throw error;
+      }
+      // The site's time limit ran out: this optional warning is skipped, and the site's
+      // result stands.
+      for (const file of this.fetcher.files) {
+        if (file.error === PublicFetch.OUT_OF_TIME) {
+          this.hintFiles.add(file);
+        }
+      }
+      return;
+    }
+    if (answer === "no") {
+      this.report.add("runtime.reference", "warn", `The action bridge ${page} never sends the reference runtime's "ready" message: neither the page nor the scripts it loads use its protocol, ${BridgeScan.PROTOCOL}. ${why} ${fix}`);
+    }
   }
 
   /**
