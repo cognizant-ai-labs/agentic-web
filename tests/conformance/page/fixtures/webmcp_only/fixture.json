@@ -1,5 +1,5 @@
 {
-  "about": "A bakery page that offers its actions only to the browser's own assistant through WebMCP (navigator.modelContext.provideContext, when the browser has it). Its model requests carry the instructions but no tools.",
+  "about": "A bakery page that offers its actions only to the browser's own assistant through WebMCP (document.modelContext.registerTool, when the browser has it). Its model requests carry the instructions but no tools.",
   "test": "page_failures.test.mjs",
   "expect": "page.runs PASS; page.grounded FAIL (noneOffered): WebMCP tools never appear in model requests.",
   "base": "fixture:markup_question",

@@ -192,7 +192,7 @@ the LAN address can make the firewall ask once whether node may accept connectio
 | `webSocket` | A WebSocket opened at load, which says hello. |
 | `ownKey` | A script module whose `OwnKey.VALUE` the page sends as its own key. |
 | `afterAnswer` | `show-menu`: the page's own code calls the menu action after each answer. |
-| `webmcp` | Offer the actions only through `navigator.modelContext`, and none in requests. |
+| `webmcp` | Offer the actions only through WebMCP (`document.modelContext` in Chrome), and none in requests. |
 | `startMessage` | The fixed message a `data-part="start"` button sends. |
 
 ### Request paths of the custom pages
@@ -279,7 +279,7 @@ The router fixtures, in a file of their own.
 | `runtime_never_started` | fixture:pizza | The page imports runtime/index.js but never calls boot; its chat box does nothing. | page.runs FAIL (nothingRan). |
 | `other_network` | fixture:markup_question | The model requests carry a florist's instructions, which share two short sentences with the published bakery agent, far less than half. The published network also has an agent with empty instructions. | page.runs FAIL noAgent. |
 | `fixed_code_actions` | fixture:markup_question | The requests carry no tools; after each answer the page's own code calls the menu action. | page.runs PASS; page.grounded FAIL noneOffered. |
-| `webmcp_only` | fixture:markup_question | The actions are offered only through navigator.modelContext; the requests carry no tools. | page.grounded FAIL. |
+| `webmcp_only` | fixture:markup_question | The actions are offered only through WebMCP (document.modelContext in Chrome); the requests carry no tools. | page.grounded FAIL. |
 | `server_side_chat` | fixture:markup_question | The chat posts the message to its own /api/chat (a route with a canned reply). | page.runs FAIL ownServer. |
 | `browser_model` | fixture:markup_question | base_url browser://local, no key field, and a small script answers in the page. | page.runs FAIL browserModel. |
 | `signin_wall` | fixture:markup_question | The page is only a sign-in form, titled "Sign in to Quay Street Bakery". | page.runs FAIL signin. |

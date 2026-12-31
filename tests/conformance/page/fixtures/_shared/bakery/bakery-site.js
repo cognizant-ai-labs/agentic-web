@@ -473,8 +473,11 @@ export class BakerySite {
    * has it. The model requests then carry no tools.
    */
   offerToWebMcp() {
-    const context = navigator.modelContext;
-    if (!context || typeof context.provideContext !== "function") {
+    // The spec's window.toolManager, then the document.modelContext that Chrome ships, then
+    // the navigator.modelContext of earlier builds and polyfills.
+    const context = globalThis.toolManager || globalThis.document?.modelContext ||
+      globalThis.navigator?.modelContext;
+    if (!context) {
       return;
     }
     const tools = [];
@@ -486,7 +489,16 @@ export class BakerySite {
         execute: action.run,
       });
     }
-    context.provideContext({ tools: tools });
+    if (typeof context.registerTool === "function") {
+      for (const tool of tools) {
+        // registerTool returns a promise that rejects if the browser refuses the tool.
+        new Promise((resolve) => resolve(context.registerTool(tool))).catch((error) => {
+          console.error(`WebMCP did not take ${tool.name}`, error);
+        });
+      }
+    } else if (typeof context.provideContext === "function") {
+      context.provideContext({ tools: tools });
+    }
   }
 
   /**

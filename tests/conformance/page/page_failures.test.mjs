@@ -250,7 +250,7 @@ class TestPageFailures {
   }
 
   /**
-   * webmcp_only: the actions are offered only through navigator.modelContext, never in a
+   * webmcp_only: the actions are offered only through WebMCP, never in a
    * model request, so page.grounded fails noneOffered.
    */
   static async testWebmcpOnly() {
