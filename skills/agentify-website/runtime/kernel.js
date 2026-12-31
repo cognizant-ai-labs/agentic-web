@@ -255,6 +255,17 @@ export function validateNetwork(network) {
     ![...network.linkSlots].some((ref) => message.includes(`references missing tool '${ref}'.`))
   );
   const warnings = [];
+  // The kernel keeps the last of two entries with one name and drops the first, so a
+  // repeated name is an error here, as in the conformance check (spec §3.1).
+  const seen = new Set();
+  const repeated = new Set();
+  for (const entry of network.config.tools || []) {
+    const name = entry?.name;
+    if (typeof name !== "string") continue;
+    if (seen.has(name)) repeated.add(name);
+    seen.add(name);
+  }
+  for (const name of repeated) errors.push(`Two entries are named "${name}". Agent and tool names must be unique in a network.`);
 
   // The externals/mcps list (for the trace's cross-origin permission view) is a
   // browser-side concern, scanned here.
