@@ -157,8 +157,12 @@ Follow `references/bundle_and_hosting.md`:
    agent gets the site's reason. Only this site's own actions get this dialog: a partner
    site's action with the same name gets the runtime's dialog, and a chat form that
    bundles one of them with other actions runs nothing.
-3. The page must still work when the assistant fails to boot.
-4. If the page says that nothing is sent or that no data leaves it, change that line: the
+3. Add `<link rel="agent-manifest" type="application/json" href="agent-manifest.json">`
+   to the `<head>` of each page, with the `href` relative to that page. A crawler or
+   directory that lands on the page finds the site's networks from it, and the Stage 1
+   check follows it when the address it is given has no manifest of its own.
+4. The page must still work when the assistant fails to boot.
+5. If the page says that nothing is sent or that no data leaves it, change that line: the
    assistant sends the visitor's messages, and the page data it reads, to their LLM
    provider.
 
