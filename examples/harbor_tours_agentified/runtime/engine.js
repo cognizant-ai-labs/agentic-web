@@ -252,7 +252,7 @@ export class Engine {
     const config = parseHocon(text);
     const publishedLinks = await this._loadPublishedLinks(base, entry.name || entry.hocon);
     config.links = { ...(config.links || {}), ...publishedLinks };
-    const network = new AgentNetwork(config, entry.name || entry.hocon);
+    const network = new AgentNetwork(config, entry.name || entry.hocon, entry.front_man);
     // Validation gate: a network with structural errors must never run. (Warnings
     // are non-fatal and surfaced in the trace/UI.) This applies to the top network
     // AND to every fetched-and-run peer network compiled below.
