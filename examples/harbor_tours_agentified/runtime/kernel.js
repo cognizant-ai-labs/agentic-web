@@ -262,6 +262,12 @@ export function validateNetwork(network) {
   const mcps = [];
   for (const agent of network.config.tools || []) {
     for (const ref of agent.tools || []) {
+      // The kernel reads any other value as an MCP descriptor, so the agent would run
+      // without the tool, or this loop would throw on null.
+      if (typeof ref !== "string" && !isPlainObject(ref)) {
+        errors.push(`${agent.name} lists a tool that is not a name, a URL or an MCP descriptor: ${JSON.stringify(ref)}.`);
+        continue;
+      }
       const c = network.classifyTool(ref);
       if (c.kind === "remote") externals.push(ref);
       else if (c.kind === "mcp") mcps.push(typeof ref === "string" ? ref : ref.url);
