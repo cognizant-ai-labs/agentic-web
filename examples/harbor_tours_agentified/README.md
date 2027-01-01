@@ -120,8 +120,7 @@ because on one host name the runtime's key cookie would reach another site with
 its requests.
 
 Before anything is sent, a card in the chat asks you to allow the contact. It
-names the partner, shows its host and the first 140 characters of the
-request. A request is one or two short sentences with exact dates and numbers
+names the partner, shows its host and the whole request. A request is one or two short sentences with exact dates and numbers
 of people, such as "Is a room free for two adults from 12 to 14 June, and what
 would it cost?". The assistant is told never to put names, emails, phone
 numbers or booking codes in it, but the runtime does not filter the request, so

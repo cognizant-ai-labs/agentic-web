@@ -83,8 +83,8 @@ keys in a cookie for the host name, on every port. On a shared host name, a
 partner would get that cookie, key included.
 
 Then ask this site's assistant about a boat trip or dinner. Before anything is
-sent, a card shows the partner's name, its host and the first 140 characters of
-the request, and asks you to agree. Treat the request as sent to the partner:
+sent, a card shows the partner's name, its host and
+the whole request, and asks you to agree. Treat the request as sent to the partner:
 its assistant reads it. This site's rules tell the assistant to give exact
 dates and numbers of people, and never to put in names, emails, phone numbers or
 booking codes. The runtime does not filter the request, so check it on the card.

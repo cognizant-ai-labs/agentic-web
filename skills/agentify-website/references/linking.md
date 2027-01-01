@@ -14,10 +14,10 @@ partners, each after its own card (`runtime/engine.js`, `_assertAllowedPeer`).
 - **The network URL** is the folder that holds `agent-manifest.json`, then the network
   name, such as `https://partner.example/partner_network`. A caller refuses any other
   name (`runtime/engine.js`, `resolveRemote`).
-- **The consent card** shows the partner's label, its host and the first 140 characters
-  of the request, before any contact (`runtime/runner.js`, `dispatchToolCall`, and
-  `runtime/ui.js`, `mountApp`). The partner gets the whole request, so the partner rule
-  tells the agent to keep it shorter than that. "Always allow" skips the card for that
+- **The consent card** shows the partner's label, its host and the whole
+  request, before any contact (`runtime/runner.js`, `dispatchToolCall`, and
+  `runtime/ui.js`, `mountApp`). The partner rule tells the agent to keep the
+  request under 140 characters, so the card stays quick to read. "Always allow" skips the card for that
   host until the page is reloaded (`runtime/engine.js`, `requestConsent`). A partner on
   the same origin gets no card (`runtime/runner.js`, `requiresThirdPartyApproval`). The
   limit checks come before the card, so a call over a limit is skipped without one, and
@@ -226,7 +226,7 @@ Do this only when the user names a partner site that publishes an agent network.
 4. **What goes in a request.** One or two short sentences with exact dates and numbers of
    people. A partner whose bridge shares reads can answer what is free and what it costs;
    one that shares none answers only from its instructions. Keep it under 140
-   characters: the visitor sees only that much on the card. Never names, emails, phone
+   characters, so the visitor can read it quickly on the card. Never names, emails, phone
    numbers or booking codes.
 5. **What to promise visitors.** In `GREETING`, the assistant section and the sample
    queries, promise only what a partner can answer from here. `check_partner.mjs` prints

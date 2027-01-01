@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  consentRequestHtml,
   providerButtons,
   providerForApiKey,
 } from "../../../../skills/agentify-website/runtime/ui.js";
@@ -136,3 +137,28 @@ test("a Google AI Studio key fills in Gemini under the name Google's model list 
 test("an AQ. key fills in Google AI Studio", SettingsPanelTest.testNewGoogleKey);
 test("an OpenRouter key fills in OpenRouter", SettingsPanelTest.testOpenRouterKey);
 test("the other providers still match their keys", SettingsPanelTest.testOtherProviders);
+
+/**
+ * Tests the request a consent card quotes.
+ */
+class ConsentRequestTest {
+  /**
+   * The partner gets the whole request, so the card shows all of it, escaped.
+   */
+  static testWholeRequest() {
+    const request = "a".repeat(140) + " my email is asha@example.com <b>";
+    const html = consentRequestHtml(request);
+    assert.ok(html.includes("my email is asha@example.com &lt;b&gt;"), "The end of the request is not on the card.");
+  }
+
+  /**
+   * A card with no request, such as a partner that gets none, has no empty quote.
+   */
+  static testNoRequest() {
+    assert.equal(consentRequestHtml(""), "");
+    assert.equal(consentRequestHtml(undefined), "");
+  }
+}
+
+test("a consent card shows the whole request", ConsentRequestTest.testWholeRequest);
+test("a consent card without a request shows no quote", ConsentRequestTest.testNoRequest);

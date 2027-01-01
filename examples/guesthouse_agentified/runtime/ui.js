@@ -104,6 +104,19 @@ export const API_KEY_PROVIDERS = [
   },
 ];
 
+/**
+ * Return the part of the consent card that quotes the request.
+ *
+ * The partner gets the whole request, so the card shows all of it: a cut would hide what
+ * the visitor is about to share.
+ *
+ * :param requestText: The request the partner would get. May be empty.
+ * :return: The HTML, with the request escaped, or "" when there is no request.
+ */
+export function consentRequestHtml(requestText) {
+  return requestText ? `<div class="ns-consent-req">“${escapeHtml(requestText)}”</div>` : "";
+}
+
 // The provider whose longest prefix matches the key, so an Otari EU key finds the EU
 // entry and not the general "otk_" one.
 export function providerForApiKey(apiKey) {
@@ -180,7 +193,7 @@ const BASE_CSS = PRESENTATION_CSS + `
 .ns-consent{background:#fffbeb;border:1px solid #f59e0b;max-width:95%}
 .ns-consent-title{font-size:14px;margin-bottom:2px}
 .ns-consent-sub{font-size:12px;color:var(--ns-muted,#92704a);font-family:ui-monospace,monospace;margin-bottom:6px}
-.ns-consent-req{font-size:12px;font-style:italic;color:#555;margin-bottom:8px}
+.ns-consent-req{overflow-wrap:anywhere;font-size:12px;font-style:italic;color:#555;margin-bottom:8px}
 .ns-consent-actions{display:flex;gap:8px}
 .ns-consent-actions button{padding:6px 14px;border:0;border-radius:8px;background:var(--ns-primary,#2563eb);color:#fff;font-weight:600;cursor:pointer;font-size:13px}
 .ns-consent-actions button.ghost{background:transparent;color:#b45309;border:1px solid #f59e0b}
@@ -976,7 +989,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     el.innerHTML = trustedHtml(
       `<div class="ns-consent-title">🔗 Contact <b>${escapeHtml(info.peerLabel)}</b> on your behalf?</div>` +
       `<div class="ns-consent-sub">${escapeHtml(info.peerOrigin)}${tokens ? " · est. " + escapeHtml(tokens) + escapeHtml(cost) : ""}</div>` +
-      (info.requestText ? `<div class="ns-consent-req">“${escapeHtml(info.requestText.slice(0, 140))}”</div>` : "") +
+      consentRequestHtml(info.requestText) +
       `<div class="ns-consent-actions">` +
         `<button data-d="allow">Allow</button>` +
         `<button data-d="always">Always allow</button>` +

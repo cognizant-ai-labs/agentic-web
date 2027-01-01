@@ -81,7 +81,7 @@ cookie, key included, with each request.
 
 Then ask this site's assistant, for example, "Is there somewhere to stay
 nearby?" Before anything is sent, a card shows the partner's name, its host and
-the first 140 characters of the request, and asks you to agree. Treat the
+the whole request, and asks you to agree. Treat the
 request as sent to the partner: its assistant reads it. This site's rules tell
 the assistant to give exact dates and numbers of people, and never to put in
 names, emails, phone numbers or booking codes. The runtime does not filter the
