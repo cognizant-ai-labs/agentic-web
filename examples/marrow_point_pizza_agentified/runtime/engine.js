@@ -121,6 +121,7 @@ export class Engine {
     this.top = null; // {network, base, bundleUrl, manifest, llm}
     this.agentRunner = null; // set by enableLangChain(); neuro-san-web owns the loop
     this.history = []; // top-level conversation turns ([{role,content}]) across runs
+    this.chatId = randomUuid(); // names this chat to Otari (runner.js); in memory only
     // Private context kept for this chat: the keys the front agent's
     // allow.to_upstream.sly_data names. In memory only, never in history or storage.
     this.slyData = {};
@@ -154,6 +155,7 @@ export class Engine {
   // Clear the multi-turn conversation history (start a new chat).
   resetHistory() {
     this.history = [];
+    this.chatId = randomUuid();
     this.slyData = {};
     this.actionPresentations.clear();
     this.actionSubmissions.clear();
@@ -436,6 +438,7 @@ export class Engine {
       composition,
       // Prior conversation turns ([{role,content}]), only for the top front-man.
       history: history || [],
+      chatId: this.chatId,
       turnControl: turnControl || null,
       defaultModel: fallbackModel(network.config.llm_config?.model_name),
       isTop: !!isTop,

@@ -135,6 +135,11 @@ Edited files. Each one has a line near its top saying that it was changed:
   model call by why it stopped, whatever error the client gave: as steered when the
   visitor's new message stopped it, otherwise as failed with the reason, such as the
   message's 90 seconds running out.
+- `engine.js`, `runner.js` and `llm.js` tell hosted Otari which conversation a model call
+  belongs to, in the `Otari-Conversation-Id` header, so its Traces show an agent's part of
+  a chat as one session instead of one per call. The name is
+  `<site host>:<agent>:<chat ID>`. The chat ID is random, kept in memory only, and new
+  after New chat. No other provider gets the header. The LangChain runner does not send it.
 - `model.js` adds `isPublishedModel`, the panel's model check. It ignores a `models/`
   prefix on the provider's list entries, as Google's list has.
 - `remote.js` adds `RemoteRegistry.peerOf`, which finds the network a partner address
