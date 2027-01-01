@@ -1880,7 +1880,8 @@ export class ScriptedModel {
   }
 
   /**
-   * Say whether turn C is needed: a partner tool was offered.
+   * Say whether turn C is needed: a partner tool was offered, or an offered agent
+   * reaches one through its agent tools.
    *
    * :return: True when turn C should be sent.
    */
@@ -1888,6 +1889,15 @@ export class ScriptedModel {
     for (const seen of this.offered.values()) {
       if (seen.kind === "partner") {
         return true;
+      }
+      if (seen.kind === "agent") {
+        const target = ScriptedModel.agentTool(seen.tool, this.scopeOf({
+          network: seen.agent.network,
+          agent: seen.agent.name,
+        }));
+        if (target !== null && ScriptedModel.reaches(target, "partner", null)) {
+          return true;
+        }
       }
     }
     return false;

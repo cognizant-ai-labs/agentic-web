@@ -1488,6 +1488,40 @@ class TestScriptedModel {
     ]);
     const unseen = TestScriptedModel.model(facts);
     assert.equal(unseen.needsTurnC(), false);
+    // An offered specialist agent that reaches a partner triggers turn C even when the
+    // front agent lists no partner directly.
+    const delegated = TestScriptedModel.model(facts);
+    delegated.beginTurn("A");
+    delegated.answer(
+      TestScriptedModel.conversation([TestScriptedModel.agentTool("liaison")], "You help."),
+      TestScriptedModel.speaker("front"),
+      1,
+    );
+    assert.equal(delegated.needsTurnC(), true);
+    // A multi-hop delegation chain reaches the partner too, and cycles terminate safely.
+    const cycleAgents = [
+      TestScriptedModel.agent("front", [TestScriptedModel.agentRef("hop_a")], 12),
+      TestScriptedModel.agent("hop_a", [TestScriptedModel.agentRef("hop_b")], 12),
+      TestScriptedModel.agent("hop_b", [TestScriptedModel.agentRef("hop_a"), TestScriptedModel.ref("https://c.example/gamma", "partner", "gamma")], 12),
+      TestScriptedModel.agent("loop_a", [TestScriptedModel.agentRef("loop_b")], 12),
+      TestScriptedModel.agent("loop_b", [TestScriptedModel.agentRef("loop_a")], 12),
+    ];
+    const multiHop = TestScriptedModel.model(TestScriptedModel.facts(cycleAgents, [], ["gamma"]));
+    multiHop.beginTurn("A");
+    multiHop.answer(
+      TestScriptedModel.conversation([TestScriptedModel.agentTool("hop_a")], "You help."),
+      TestScriptedModel.speaker("front"),
+      1,
+    );
+    assert.equal(multiHop.needsTurnC(), true);
+    const noPartnerCycle = TestScriptedModel.model(TestScriptedModel.facts(cycleAgents, [], ["gamma"]));
+    noPartnerCycle.beginTurn("A");
+    noPartnerCycle.answer(
+      TestScriptedModel.conversation([TestScriptedModel.agentTool("loop_a")], "You help."),
+      TestScriptedModel.speaker("front"),
+      1,
+    );
+    assert.equal(noPartnerCycle.needsTurnC(), false);
   }
 
   /**
