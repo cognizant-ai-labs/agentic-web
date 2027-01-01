@@ -42,10 +42,10 @@ partners, each after its own card (`runtime/engine.js`, `_assertAllowedPeer`).
   `consumeAgentBudget` and `consumeRemoteBudget`). Time the visitor spends on a consent
   card, the website-action confirmation or the link prompt does not count against it,
   and they are shown one at a time (`runtime/engine.js`, `askVisitor`). The runtime
-  also sets no timeout on a partner's files (`runtime/remote.js`, `fetchManifest` and
-  `fetchText`, and `runtime/engine.js`, `_loadPublishedLinks`), so a partner that
-  accepts the connection but never answers leaves the visitor's chat waiting until they
-  reload the page. Calls nest at most 5 deep, counting the visitor's site
+  sets a 15 s default timeout (configurable via `Engine({ fetchTimeoutMs })`) on a
+  partner's files (`runtime/remote.js`, `fetchManifest` and `fetchText`, and
+  `runtime/engine.js`, `_loadPublishedLinks`), so a partner that accepts the connection
+  but never answers fails closed with `REMOTE_FETCH_TIMEOUT` instead of hanging the chat. Calls nest at most 5 deep, counting the visitor's site
   (`runtime/remote.js`, `RemoteRegistry`).
 - **Calls back.** A partner is not offered a call back to the site that called it
   (`runtime/runner.js`, `buildToolTable`) when that site is at a domain root and the
