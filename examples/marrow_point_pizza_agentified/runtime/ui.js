@@ -325,6 +325,7 @@ const KIND_TAG = {
   compile: "COMPILE",
   agent: "AGENT",
   model_call: "LLM",
+  tool: "TOOL",
   tool_call: "TOOL",
   rest_call: "REST",
   remote_fetch: "FETCH",
@@ -897,6 +898,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
           break;
         case "mcp_call": setActive(ev.peerOrigin, `Asking ${labelOf(ev.peerOrigin)}…`); break;
         case "rest_call": statusText.textContent = `Checking ${labelOf(ev.origin)} systems…`; break;
+        case "tool":
         case "tool_call": statusText.textContent = `Running ${ev.tool}…`; break;
         case "model_call": if (nodeMeta.has(ev.origin)) setActive(ev.origin, ev.origin === localHost ? "Thinking…" : undefined); break;
         default: break;
@@ -1057,6 +1059,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         ? `→ Asked: “${(ev.requestPayload?.user_message?.text || "").slice(0, 120)}”`
         : `← Replied: ${(ev.responsePreview || "").slice(0, 140)}`;
       case "mcp_call": return ev.phase === "end" ? `MCP ${ev.method}` : null;
+      case "tool":
       case "tool_call": return ev.phase === "end" ? `Ran tool: ${ev.tool}` : null;
       case "rest_call": return ev.phase === "end" ? `Backend call: ${ev.url}` : null;
       case "model_call": return ev.phase === "end" ? `LLM call (${ev.model || "?"})${ev.mock ? " [mock]" : ""}` : null;
@@ -1819,7 +1822,7 @@ function renderNodes(el, net, activeAgents, activeOrigins = new Set()) {
   el.innerHTML = trustedHtml(`<ul class="ns-tree">${top.join("")}</ul>`);
 }
 
-function rowLabel(ev) {
+export function rowLabel(ev) {
   const tag = ev.kind === "model_call" && ev.mock ? "MOCK" : KIND_TAG[ev.kind] || ev.kind.toUpperCase();
   let detail = "";
   switch (ev.kind) {
@@ -1831,6 +1834,7 @@ function rowLabel(ev) {
       detail = `${escapeHtml(ev.model || "")}${flag} <span class="ns-meta">${via} · key: ${escapeHtml(ev.keySource || "")}</span>`;
       break;
     }
+    case "tool":
     case "tool_call": detail = `${escapeHtml(ev.tool || "")} <span class="ns-meta">(${escapeHtml(ev.toolKind || "")})</span>`; break;
     case "rest_call": detail = `${escapeHtml(ev.method || "GET")} ${escapeHtml(ev.url || "")}`; break;
     case "remote_fetch": detail = `${escapeHtml(ev.brand || ev.network || ev.peerOrigin || "")} <span class="ns-meta">${escapeHtml(ev.peerOrigin || ev.url || "")}</span>`; break;
