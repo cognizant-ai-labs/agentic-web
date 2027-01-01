@@ -129,7 +129,9 @@ Edited files. Each one has a line near its top saying that it was changed:
   HTTP status in the trace (see "Publisher-funded router" below). Any other HTTP error
   from a provider reaches the chat as a short message that says what to do, not as the
   provider's raw reply. The trace keeps that reply, and `ui.js` shows it in the
-  ⚙ Developer log (`provider-http-error.js`).
+  ⚙ Developer log (`provider-http-error.js`). An error event that a provider sends inside
+  its stream, after an HTTP 200, is reported the same way, and the text before it is not
+  taken as the answer.
   A tool call streamed with no arguments goes back to the model with `"{}"`, not an
   empty string, which a provider can reject as malformed JSON. The trace shows a stopped
   model call by why it stopped, whatever error the client gave: as steered when the

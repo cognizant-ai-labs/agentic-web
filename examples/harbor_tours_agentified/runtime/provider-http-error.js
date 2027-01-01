@@ -38,9 +38,26 @@ export class ProviderHttpError extends Error {
   }
 
   /**
+   * Build the error for an error event that a provider sends inside its stream.
+   *
+   * The reply's own status is 200 by then. Some providers name the error's status in the
+   * event, as a number or as text, in "status_code" (Groq) or "code" (OpenRouter).
+   *
+   * :param event: The parsed event, with the provider's "error" in it.
+   * :param baseUrl: The router's base URL, which names the provider.
+   * :param key: The visitor's key, removed from the event if the provider repeats it.
+   * :return: The error, as fromReply() builds it.
+   */
+  static fromStream(event, baseUrl, key = "") {
+    const named = [event.error.status_code, event.error.code].map(Number);
+    const status = named.find((value) => value >= 400 && value < 600) || 0;
+    return ProviderHttpError.fromReply(status, JSON.stringify(event), baseUrl, key);
+  }
+
+  /**
    * Build the error for a provider's error reply.
    *
-   * :param status: The HTTP status of the reply.
+   * :param status: The HTTP status of the reply, or 0 when an error event names none.
    * :param text: The reply's body as text.
    * :param baseUrl: The router's base URL, which names the provider.
    * :param key: The visitor's key, removed from the reply if the provider repeats it.
@@ -50,7 +67,7 @@ export class ProviderHttpError extends Error {
     text = key ? String(text || "").split(key).join("[key removed]") : String(text || "");
     const host = ProviderHttpError.hostOf(baseUrl);
     const provider = host ? `The AI provider at ${host}` : "The AI provider";
-    let message = `${provider} ${ProviderHttpError.whatHappened(status)} (HTTP ${status}).`;
+    let message = `${provider} ${ProviderHttpError.whatHappened(status)}${status ? ` (HTTP ${status})` : ""}.`;
     const advice = ProviderHttpError.whatToDo(status);
     if (advice) {
       message += ` ${advice}`;
@@ -80,10 +97,13 @@ export class ProviderHttpError extends Error {
   /**
    * Say what an HTTP error status means for the visitor.
    *
-   * :param status: The HTTP status of the reply.
+   * :param status: The HTTP status of the reply, or 0 when an error event names none.
    * :return: The words that follow "The AI provider", such as "has reached its limit".
    */
   static whatHappened(status) {
+    if (!status) {
+      return "stopped with an error";
+    }
     if (status === 401) {
       return "did not accept the key";
     }
